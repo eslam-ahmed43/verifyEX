@@ -1,0 +1,64 @@
+from __future__ import annotations
+from dataclasses import dataclass
+from ..core.base import BaseVerifier
+from ..core.types import VerifyResult, Diagnosis
+
+
+@dataclass
+class WeightedVerifier:
+    verifier: BaseVerifier
+    weight: float = 1.0
+    gate: bool = False
+
+
+class VerifierPipeline:
+    def __init__(self, steps: list[WeightedVerifier]) -> None:
+        total = sum(s.weight for s in steps if not s.gate)
+        if total == 0:
+            raise ValueError("pipeline must have at least one non-gate verifier")
+        self._steps = steps
+        self._total_weight = total
+
+    def __call__(self, prompt: str, completion: str) -> VerifyResult:
+        evidence: list[str] = []
+        weighted_score = 0.0
+
+        for step in self._steps:
+            result = step.verifier(prompt, completion)
+            vid = step.verifier.id
+
+            if step.gate and not result.passed:
+                return VerifyResult(
+                    score=0.0,
+                    passed=False,
+                    diagnosis=Diagnosis(
+                        summary=f"gate '{vid}' failed — pipeline stopped",
+                        expected=None,
+                        got=None,
+                        mismatch_type="gate_failure",
+                        evidence=[f"gate: {result.diagnosis.summary}"] + evidence,
+                        confidence=result.diagnosis.confidence,
+                    ),
+                )
+
+            if not step.gate:
+                weighted_score += result.score * (step.weight / self._total_weight)
+
+            evidence.append(
+                f"[{vid}] score={result.score:.3f} — {result.diagnosis.summary}"
+            )
+
+        final_score = round(weighted_score, 4)
+        threshold = min(s.verifier.threshold for s in self._steps if not s.gate)
+        passed = final_score >= threshold
+
+        return VerifyResult(
+            score=final_score,
+            passed=passed,
+            diagnosis=Diagnosis(
+                summary="pipeline complete",
+                mismatch_type="none" if passed else "composite_fail",
+                evidence=evidence,
+                confidence=1.0,
+            ),
+        )

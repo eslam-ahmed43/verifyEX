@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "verifyX"
+version = "0.1.0"
+description = "Composable, auditable, portable verifiers for LLM training and evaluation"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pytest-cov"]
+audit = ["numpy>=1.26"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["verifyX*"]
+
+[tool.pytest.ini_options]
+testpaths = ["verifyX/tests"]
