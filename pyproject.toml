@@ -3,16 +3,29 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "verifyX"
+name = "verifyEX"
 version = "0.1.0"
 description = "Composable, auditable, portable verifiers for LLM training and evaluation"
+readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
+authors = [{ name = "Eslam Elokpy", email = "eslamelokpy@gmail.com" }]
+keywords = ["llm", "rlvr", "verifier", "reward", "audit", "training"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-cov"]
 audit = ["numpy>=1.26"]
+
+[project.urls]
+Homepage = "https://github.com/eslam-ahmed43/verifyEX"
+Repository = "https://github.com/eslam-ahmed43/verifyEX"
 
 [tool.setuptools.packages.find]
 where = ["."]
