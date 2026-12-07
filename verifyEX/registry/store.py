@@ -8,7 +8,7 @@ import shutil
 from dataclasses import dataclass, field, asdict
 from pathlib import Path
 
-from verifyX.core import BaseVerifier
+from verifyEX.core import BaseVerifier
 
 
 @dataclass

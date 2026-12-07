@@ -1,5 +1,5 @@
 import pytest
-from verifyX.verifiers import CodeVerifier
+from verifyEX.verifiers import CodeVerifier
 
 
 def test_all_pass():

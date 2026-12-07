@@ -1,8 +1,8 @@
 import pytest
-from verifyX.verifiers import MathVerifier, CodeVerifier
-from verifyX.compose import VerifierPipeline, WeightedVerifier
-from verifyX.core.base import BaseVerifier
-from verifyX.core.types import VerifyResult
+from verifyEX.verifiers import MathVerifier, CodeVerifier
+from verifyEX.compose import VerifierPipeline, WeightedVerifier
+from verifyEX.core.base import BaseVerifier
+from verifyEX.core.types import VerifyResult
 
 
 class AlwaysPass(BaseVerifier):
