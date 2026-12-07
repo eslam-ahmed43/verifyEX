@@ -1,6 +1,6 @@
 import pytest
-from verifyX.core.types import VerifyResult, Diagnosis
-from verifyX.core.base import BaseVerifier
+from verifyEX.core.types import VerifyResult, Diagnosis
+from verifyEX.core.base import BaseVerifier
 
 
 class DummyVerifier(BaseVerifier):

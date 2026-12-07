@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verifyEX"
-version = "0.1.0"
+version = "0.2.0"
 description = "Composable, auditable, portable verifiers for LLM training and evaluation"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -29,7 +29,7 @@ Repository = "https://github.com/eslam-ahmed43/verifyEX"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["verifyX*"]
+include = ["verifyEX*"]
 
 [tool.pytest.ini_options]
-testpaths = ["verifyX/tests"]
+testpaths = ["verifyEX/tests"]

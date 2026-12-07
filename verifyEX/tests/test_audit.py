@@ -1,6 +1,6 @@
 import pytest
-from verifyX.verifiers import MathVerifier
-from verifyX.audit import AuditEngine
+from verifyEX.verifiers import MathVerifier
+from verifyEX.audit import AuditEngine
 
 
 MATH_CASES = [

@@ -2,8 +2,8 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from verifyX.registry import VerifierRegistry, RegistryEntry
-from verifyX.verifiers import MathVerifier, CodeVerifier
+from verifyEX.registry import VerifierRegistry, RegistryEntry
+from verifyEX.verifiers import MathVerifier, CodeVerifier
 
 
 @pytest.fixture

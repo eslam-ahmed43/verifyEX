@@ -1,5 +1,5 @@
 import pytest
-from verifyX.verifiers import MathVerifier
+from verifyEX.verifiers import MathVerifier
 
 
 @pytest.fixture
