@@ -25,4 +25,4 @@ jobs:
         run: pip install -e ".[dev]"
 
       - name: Run tests
-        run: python -m pytest verifyX/tests/ -v
+        run: python -m pytest verifyEX/tests/ -v
