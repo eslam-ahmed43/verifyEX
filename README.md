@@ -108,6 +108,21 @@ print(registry.list_verifiers())
 
 ---
 
+## Command line
+
+```bash
+verifyex audit math --cases cases.jsonl
+verifyex audit my_verifier.py:MyVerifier --cases cases.jsonl --min-reliability 0.9
+verifyex verify math --prompt "What is 2+2? #### 4" --completion "#### 4"
+verifyex list
+```
+
+`cases.jsonl` holds one JSON object per line with `prompt` and `completion` fields (a JSON array works too). The target can be a built-in name (`math`, `code`), a Python file containing a `BaseVerifier` subclass, or a name from your local registry.
+
+`--min-reliability` makes the command exit with code 1 when the score is too low, so you can gate a CI pipeline on verifier quality. `--json` prints the report as JSON.
+
+---
+
 ## Architecture
 
 ```
