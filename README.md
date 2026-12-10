@@ -44,21 +44,7 @@ cd verifyEX
 pip install -e ".[dev]"
 ```
 
-### Troubleshooting
-
-**`verifyex` is not recognized (Windows).** pip installs the command into a `Scripts` folder that may not be on your PATH. Either run it through Python, which always works:
-
-```bash
-python -m verifyEX --version
-```
-
-or add the folder pip printed in its warning to your PATH, then open a new terminal.
-
-**Import name.** The package is installed as `verifyEX` and imported as `verifyEX`:
-
-```python
-from verifyEX import MathVerifier
-```
+If the `verifyex` command is not found after a global `pip install` on Windows, run `python -m verifyEX` instead, or install inside a virtual environment.
 
 ---
 
@@ -133,11 +119,13 @@ print(registry.list_verifiers())
 ## Command line
 
 ```bash
-verifyex audit math --cases cases.jsonl
-verifyex audit my_verifier.py:MyVerifier --cases cases.jsonl --min-reliability 0.9
-verifyex verify math --prompt "What is 2+2? #### 4" --completion "#### 4"
-verifyex list
+python -m verifyEX audit math --cases cases.jsonl
+python -m verifyEX audit my_verifier.py:MyVerifier --cases cases.jsonl --min-reliability 0.9
+python -m verifyEX verify math --prompt "What is 2+2? #### 4" --completion "#### 4"
+python -m verifyEX list
 ```
+
+`python -m verifyEX` works everywhere. If you install into a virtual environment (or with `pipx`), the shorter `verifyex` command is available too and takes the same arguments.
 
 `cases.jsonl` holds one JSON object per line with `prompt` and `completion` fields (a JSON array works too). The target can be a built-in name (`math`, `code`), a Python file containing a `BaseVerifier` subclass, or a name from your local registry.
 
@@ -186,6 +174,29 @@ Every verifier returns a `VerifyResult`:
 | `MathVerifier` | Numeric answers, GSM8K-style | 1.0 |
 | `CodeVerifier` | Python code execution | 1.0 |
 | `LLMJudgeVerifier` | Open-ended answers scored by an LLM judge | 0.7 |
+| `TagFormatVerifier` | `<think>...</think><answer>...</answer>` style output format | 1.0 |
+| `JSONVerifier` | Valid JSON with required keys and types | 1.0 |
+| `RegexVerifier` | Completion must (or must not) match a pattern | 1.0 |
+
+### Accuracy plus format
+
+Most RLVR recipes reward two things at once: a correct answer and a well-formed response. That is one pipeline:
+
+```python
+from verifyEX import MathVerifier, TagFormatVerifier, VerifierPipeline, WeightedVerifier
+
+reward = VerifierPipeline([
+    WeightedVerifier(MathVerifier(), weight=0.8),
+    WeightedVerifier(TagFormatVerifier(), weight=0.2),
+])
+
+reward("What is 2+2? #### 4", "<think>2+2 is 4</think><answer>#### 4</answer>").score  # 1.0
+reward("What is 2+2? #### 4", "#### 4").score                                          # 0.8
+```
+
+`TagFormatVerifier` checks that each tag appears exactly once, is not empty and, by default, comes in the given order (`strict=True` also rejects text outside the tags). It gives partial credit, so a response with one of two blocks scores 0.5.
+
+`JSONVerifier(required={"name": str, "age": int})` finds JSON inside code fences or surrounding text, and scores the fraction of required keys that are present with the right type. `RegexVerifier(r"\d+", mode="fullmatch")` is the simplest check, and `must_match=False` turns it into a ban list.
 
 ### LLM Judge
 
