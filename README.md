@@ -172,11 +172,29 @@ Every verifier returns a `VerifyResult`:
 | Verifier | Domain | Threshold |
 |----------|--------|-----------|
 | `MathVerifier` | Numeric answers, GSM8K-style | 1.0 |
-| `CodeVerifier` | Python code execution | 1.0 |
+| `CodeVerifier` | Python code execution against test cases | 1.0 |
 | `LLMJudgeVerifier` | Open-ended answers scored by an LLM judge | 0.7 |
 | `TagFormatVerifier` | `<think>...</think><answer>...</answer>` style output format | 1.0 |
 | `JSONVerifier` | Valid JSON with required keys and types | 1.0 |
 | `RegexVerifier` | Completion must (or must not) match a pattern | 1.0 |
+
+### Running model-generated code
+
+`CodeVerifier` executes the completion in a **separate Python process** with a timeout (5 seconds by default), so an infinite loop, `sys.exit()` or a crash in the generated code cannot hang or kill your training run. It reports these as `timeout`, `runtime_error` or `crash` instead.
+
+```python
+from verifyEX import CodeVerifier
+
+verifier = CodeVerifier(
+    test_cases=[("add(2, 3)", "5")],
+    timeout=2.0,
+    memory_limit_mb=512,
+)
+```
+
+`memory_limit_mb` is enforced on Linux and macOS only.
+
+This is process isolation, **not a security sandbox**. The generated code still runs with your user's permissions and can read files and use the network. If completions come from an untrusted source, run verifyEX inside a container or VM. Each check starts a new Python process, which costs a few tens of milliseconds.
 
 ### Accuracy plus format
 
