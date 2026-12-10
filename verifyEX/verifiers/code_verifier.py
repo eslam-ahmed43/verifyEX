@@ -42,7 +42,7 @@ class CodeVerifier(BaseVerifier):
         namespace: dict = {}
         try:
             with _capture_output() as (out, err):
-                exec(compile(code, "<verifyX>", "exec"), namespace)
+                exec(compile(code, "<verifyEX>", "exec"), namespace)
         except SyntaxError as e:
             return VerifyResult.fail(
                 reason=f"syntax error: {e.msg} at line {e.lineno}",

@@ -31,7 +31,7 @@ class RegistryEntry:
 
 
 class VerifierRegistry:
-    def __init__(self, registry_dir: str | Path = "~/.verifyX/registry"):
+    def __init__(self, registry_dir: str | Path = "~/.verifyEX/registry"):
         self.registry_dir = Path(registry_dir).expanduser()
         self.registry_dir.mkdir(parents=True, exist_ok=True)
         self._index_path = self.registry_dir / "index.json"
