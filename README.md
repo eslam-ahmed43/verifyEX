@@ -185,6 +185,57 @@ Every verifier returns a `VerifyResult`:
 |----------|--------|-----------|
 | `MathVerifier` | Numeric answers, GSM8K-style | 1.0 |
 | `CodeVerifier` | Python code execution | 1.0 |
+| `LLMJudgeVerifier` | Open-ended answers scored by an LLM judge | 0.7 |
+
+### LLM Judge
+
+For answers that have no single correct string, `LLMJudgeVerifier` asks a model to score the response against a rubric. verifyEX does not depend on any LLM SDK: you pass a plain function that takes the judge prompt and returns the model's reply.
+
+```python
+from verifyEX import LLMJudgeVerifier
+
+def judge(prompt: str) -> str:
+    return my_client.complete(prompt)
+
+verifier = LLMJudgeVerifier(
+    judge=judge,
+    rubric="The summary must be accurate and under 50 words.",
+    samples=3,
+)
+result = verifier("Summarize: ...", "The model's summary")
+print(result.score, result.diagnosis.summary)
+```
+
+With the Anthropic or OpenAI SDK, the function is one line:
+
+```python
+judge = lambda p: anthropic_client.messages.create(
+    model="your-model", max_tokens=300, messages=[{"role": "user", "content": p}]
+).content[0].text
+
+judge = lambda p: openai_client.chat.completions.create(
+    model="your-model", messages=[{"role": "user", "content": p}]
+).choices[0].message.content
+```
+
+How it behaves:
+
+- The judge is asked for JSON with `score`, `reasoning` and optional `confidence`. Fenced JSON and plain `Score: 7` replies are also understood.
+- Scores are normalized to 0-1 (`min_score` / `max_score` default to 0-10). Out-of-range scores are clipped.
+- With `samples > 1` the judge is called several times. The score is the mean, and `confidence` drops when the samples disagree, so `AuditEngine` flags unstable judges as low-confidence.
+- A reply that cannot be parsed, or a judge that raises, gives score 0 with `mismatch_type` `judge_parse_error` or `judge_error` and confidence 0. Nothing crashes a training loop.
+- The response being judged is wrapped in tags and the judge is told to treat it as data, but a judge model can still be talked into a high score by adversarial text. Audit your judge on known good and bad cases before training on it.
+
+Judge verifiers compose and audit like any other:
+
+```python
+pipeline = VerifierPipeline([
+    WeightedVerifier(MathVerifier(), weight=0.6, gate=True),
+    WeightedVerifier(verifier, weight=0.4),
+])
+```
+
+To publish one to the registry, subclass it with a no-argument constructor that builds its own judge, because `registry.pull()` creates verifiers without arguments.
 
 ### Writing Your Own
 
