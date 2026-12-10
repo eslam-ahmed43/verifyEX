@@ -30,12 +30,34 @@ verifyEX does all three. Pure Python. Zero runtime dependencies.
 pip install verifyEX
 ```
 
+To use the `verifyex` command from anywhere without touching your PATH, install it with [pipx](https://pipx.pypa.io):
+
+```bash
+pipx install verifyEX
+```
+
 Or from source:
 
 ```bash
 git clone https://github.com/eslam-ahmed43/verifyEX.git
 cd verifyEX
 pip install -e ".[dev]"
+```
+
+### Troubleshooting
+
+**`verifyex` is not recognized (Windows).** pip installs the command into a `Scripts` folder that may not be on your PATH. Either run it through Python, which always works:
+
+```bash
+python -m verifyEX --version
+```
+
+or add the folder pip printed in its warning to your PATH, then open a new terminal.
+
+**Import name.** The package is installed as `verifyEX` and imported as `verifyEX`:
+
+```python
+from verifyEX import MathVerifier
 ```
 
 ---
