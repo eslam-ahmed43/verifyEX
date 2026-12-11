@@ -8,7 +8,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from .audit import AuditEngine
+from .audit import AuditEngine, math_cases
 from .core import BaseVerifier
 from .registry import VerifierRegistry
 from .verifiers import CodeVerifier, MathVerifier
@@ -98,7 +98,7 @@ def resolve_verifier(target: str, registry_dir: str | None) -> BaseVerifier:
         )
 
 
-def load_cases(path: str) -> list[tuple[str, str]]:
+def load_cases(path: str) -> list[tuple[str, str, bool]]:
     file = Path(path).expanduser()
     if not file.is_file():
         raise SystemExit(f"error: cases file not found: {file}")
@@ -115,13 +115,16 @@ def load_cases(path: str) -> list[tuple[str, str]]:
     except json.JSONDecodeError as exc:
         raise SystemExit(f"error: invalid JSON in {file}: {exc}")
 
-    cases: list[tuple[str, str]] = []
+    cases: list[tuple[str, str, bool]] = []
     for i, row in enumerate(rows, start=1):
         if not isinstance(row, dict) or "prompt" not in row or "completion" not in row:
             raise SystemExit(
                 f"error: case {i} in {file.name} needs 'prompt' and 'completion' fields"
             )
-        cases.append((str(row["prompt"]), str(row["completion"])))
+        should_pass = row.get("should_pass", True)
+        if not isinstance(should_pass, bool):
+            raise SystemExit(f"error: case {i} in {file.name}: 'should_pass' must be true or false")
+        cases.append((str(row["prompt"]), str(row["completion"]), should_pass))
     return cases
 
 
@@ -139,8 +142,22 @@ def cmd_audit(args: argparse.Namespace) -> int:
             "avg_score": report.avg_score,
             "avg_latency_ms": report.avg_latency_ms,
             "reliability": report.reliability_score,
+            "accuracy": report.accuracy,
+            "false_negatives": report.false_negatives,
+            "false_positives": report.false_positives,
+            "false_negative_rate": report.false_negative_rate,
+            "false_positive_rate": report.false_positive_rate,
             "low_confidence": report.low_confidence_count,
             "mismatch_types": report.mismatch_distribution,
+            "misjudged": [
+                {
+                    "index": f.index,
+                    "should_pass": f.should_pass,
+                    "completion": f.completion[:200],
+                    "summary": f.result.diagnosis.summary,
+                }
+                for f in report.findings
+            ],
         }
         print(json.dumps(payload, indent=2))
     else:
@@ -153,6 +170,24 @@ def cmd_audit(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    return 0
+
+
+def cmd_cases(args: argparse.Namespace) -> int:
+    try:
+        cases = math_cases(args.answers)
+    except ValueError as exc:
+        raise SystemExit(f"error: {exc}")
+    lines = [
+        json.dumps({"prompt": p, "completion": c, "should_pass": ok})
+        for p, c, ok in cases
+    ]
+    text = "\n".join(lines) + "\n"
+    if args.out:
+        Path(args.out).expanduser().write_text(text, encoding="utf-8", newline="\n")
+        print(f"wrote {len(cases)} cases to {args.out}")
+    else:
+        sys.stdout.write(text)
     return 0
 
 
@@ -211,6 +246,15 @@ def build_parser() -> argparse.ArgumentParser:
                          help="exit with code 1 if reliability is below this value")
     p_audit.add_argument("--registry-dir", default=None)
     p_audit.set_defaults(func=cmd_audit)
+
+    p_cases = sub.add_parser(
+        "cases",
+        help="generate labeled audit cases: equivalent correct answers and plausible wrong ones",
+    )
+    p_cases.add_argument("kind", choices=["math"])
+    p_cases.add_argument("--answers", nargs="+", required=True, help="correct numeric answers, e.g. 42 3.5 1000")
+    p_cases.add_argument("--out", default=None, help="output file (JSONL); prints to stdout if omitted")
+    p_cases.set_defaults(func=cmd_cases)
 
     p_verify = sub.add_parser("verify", help="run a verifier on a single prompt and completion")
     p_verify.add_argument("target", help=target_help)

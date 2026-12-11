@@ -1,8 +1,22 @@
 from __future__ import annotations
-from dataclasses import dataclass, field
+
 from collections import Counter
+from dataclasses import dataclass, field
+from typing import Any, Sequence
+
 from ..core.base import BaseVerifier
 from ..core.types import VerifyResult
+
+MAX_FINDINGS_IN_SUMMARY = 5
+
+
+@dataclass
+class AuditFinding:
+    index: int
+    prompt: str
+    completion: str
+    should_pass: bool
+    result: VerifyResult
 
 
 @dataclass
@@ -17,6 +31,24 @@ class AuditReport:
     reliability_score: float
     low_confidence_count: int
     results: list[VerifyResult] = field(default_factory=list)
+    accuracy: float = 0.0
+    should_pass_count: int = 0
+    should_fail_count: int = 0
+    false_negatives: int = 0
+    false_positives: int = 0
+    findings: list[AuditFinding] = field(default_factory=list)
+
+    @property
+    def false_negative_rate(self) -> float | None:
+        if self.should_pass_count == 0:
+            return None
+        return self.false_negatives / self.should_pass_count
+
+    @property
+    def false_positive_rate(self) -> float | None:
+        if self.should_fail_count == 0:
+            return None
+        return self.false_positives / self.should_fail_count
 
     def summary(self) -> str:
         lines = [
@@ -28,11 +60,46 @@ class AuditReport:
             f"Avg latency  : {self.avg_latency_ms:.2f} ms",
             f"Reliability  : {self.reliability_score:.4f}",
             f"Low confidence results: {self.low_confidence_count}",
-            f"Mismatch types:",
+            f"Accuracy vs labels    : {self.accuracy:.4f}",
         ]
+        if self.should_pass_count:
+            lines.append(
+                f"False negatives       : {self.false_negatives} of {self.should_pass_count} "
+                f"should-pass ({100*self.false_negative_rate:.1f}%)"
+            )
+        if self.should_fail_count:
+            lines.append(
+                f"False positives       : {self.false_positives} of {self.should_fail_count} "
+                f"should-fail ({100*self.false_positive_rate:.1f}%)"
+            )
+        lines.append("Mismatch types:")
         for mtype, count in sorted(self.mismatch_distribution.items(), key=lambda x: -x[1]):
             lines.append(f"  {mtype}: {count}")
+        if self.findings:
+            lines.append(f"Misjudged cases ({len(self.findings)}):")
+            for f in self.findings[:MAX_FINDINGS_IN_SUMMARY]:
+                expected = "PASS" if f.should_pass else "FAIL"
+                got = "PASS" if f.result.passed else "FAIL"
+                lines.append(
+                    f"  #{f.index} should {expected}, got {got}: {f.completion[:50]!r}"
+                )
+            if len(self.findings) > MAX_FINDINGS_IN_SUMMARY:
+                lines.append(f"  ... and {len(self.findings) - MAX_FINDINGS_IN_SUMMARY} more")
         return "\n".join(lines)
+
+
+def _normalize_case(case: Any) -> tuple[str, str, bool]:
+    if isinstance(case, dict):
+        return (
+            str(case["prompt"]),
+            str(case["completion"]),
+            bool(case.get("should_pass", True)),
+        )
+    if len(case) == 2:
+        return str(case[0]), str(case[1]), True
+    if len(case) == 3:
+        return str(case[0]), str(case[1]), bool(case[2])
+    raise ValueError("a case must be (prompt, completion) or (prompt, completion, should_pass)")
 
 
 class AuditEngine:
@@ -42,9 +109,10 @@ class AuditEngine:
     def run(
         self,
         verifier: BaseVerifier,
-        test_cases: list[tuple[str, str]],
+        test_cases: Sequence[Any],
     ) -> AuditReport:
-        results = verifier.batch_verify(test_cases)
+        cases = [_normalize_case(c) for c in test_cases]
+        results = verifier.batch_verify([(p, c) for p, c, _ in cases])
 
         passed = sum(1 for r in results if r.passed)
         scores = [r.score for r in results]
@@ -52,20 +120,41 @@ class AuditEngine:
         mismatch_counts: Counter = Counter(r.diagnosis.mismatch_type for r in results)
         low_conf = sum(1 for r in results if r.diagnosis.confidence < self.confidence_threshold)
 
+        should_pass_count = sum(1 for _, _, s in cases if s)
+        should_fail_count = len(cases) - should_pass_count
+        findings: list[AuditFinding] = []
+        false_negatives = 0
+        false_positives = 0
+        for i, ((prompt, completion, should_pass), result) in enumerate(zip(cases, results)):
+            if result.passed == should_pass:
+                continue
+            if should_pass:
+                false_negatives += 1
+            else:
+                false_positives += 1
+            findings.append(AuditFinding(i, prompt, completion, should_pass, result))
+
+        total = len(results)
         avg_score = sum(scores) / len(scores) if scores else 0.0
-        pass_rate = passed / len(results) if results else 0.0
-        low_conf_penalty = low_conf / len(results) if results else 0.0
-        reliability = round(pass_rate * (1 - 0.2 * low_conf_penalty), 4)
+        accuracy = (total - len(findings)) / total if total else 0.0
+        low_conf_penalty = low_conf / total if total else 0.0
+        reliability = round(accuracy * (1 - 0.2 * low_conf_penalty), 4)
 
         return AuditReport(
             verifier_id=verifier.id,
-            total=len(results),
+            total=total,
             passed=passed,
-            failed=len(results) - passed,
+            failed=total - passed,
             avg_score=round(avg_score, 4),
             avg_latency_ms=round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
             mismatch_distribution=dict(mismatch_counts),
             reliability_score=reliability,
             low_confidence_count=low_conf,
             results=results,
+            accuracy=round(accuracy, 4),
+            should_pass_count=should_pass_count,
+            should_fail_count=should_fail_count,
+            false_negatives=false_negatives,
+            false_positives=false_positives,
+            findings=findings,
         )
