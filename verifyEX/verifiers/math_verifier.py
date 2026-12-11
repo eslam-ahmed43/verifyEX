@@ -12,6 +12,7 @@ _TRAILING = r"[\s.!*$)\]}]*$"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _PATTERNS = [
     re.compile(r"\\boxed\{\s*" + _NUMBER + r"\s*\}"),
+    re.compile(r"<answer>\s*\$?\s*" + _NUMBER + r"[\s.$]*</answer>", re.IGNORECASE),
     re.compile(r"####\s*" + _NUMBER),
     re.compile(r"answer[:\s]+(?:is\s+)?" + _NUMBER, re.IGNORECASE),
     re.compile(r"=\s*" + _NUMBER + _TRAILING, re.MULTILINE),
@@ -58,8 +59,11 @@ class MathVerifier(BaseVerifier):
         allowed = max(self.rel_tol * max(abs(expected), abs(got)), self.abs_tol)
         return abs(expected - got) <= allowed
 
-    def verify(self, prompt: str, completion: str) -> VerifyResult:
-        expected_raw = _extract_number(prompt)
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        if expected is not None:
+            expected_raw = _extract_number(str(expected))
+        else:
+            expected_raw = _extract_number(prompt)
         got_raw = _extract_number(completion)
 
         if expected_raw is None:
@@ -67,9 +71,9 @@ class MathVerifier(BaseVerifier):
                 score=0.0,
                 passed=False,
                 diagnosis=Diagnosis(
-                    summary="could not extract expected answer from prompt",
+                    summary="could not extract expected answer",
                     mismatch_type="parse_error",
-                    evidence=["no numeric answer found in prompt"],
+                    evidence=["no numeric answer found in expected/prompt"],
                     confidence=0.9,
                 ),
             )

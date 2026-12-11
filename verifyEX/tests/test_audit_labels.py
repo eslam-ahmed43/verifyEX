@@ -82,7 +82,7 @@ def test_summary_truncates_long_finding_lists():
 
 def test_bad_case_shape_rejected():
     with pytest.raises(ValueError):
-        AuditEngine().run(AlwaysYes(), [("only", "two", True, "extra")])
+        AuditEngine().run(AlwaysYes(), [("only", "two", True, "extra", "more")])
 
 
 def test_empty_case_list():

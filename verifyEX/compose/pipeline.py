@@ -1,6 +1,6 @@
 from __future__ import annotations
 from dataclasses import dataclass
-from ..core.base import BaseVerifier
+from ..core.base import BaseVerifier, accepts_expected
 from ..core.types import VerifyResult, Diagnosis
 
 
@@ -19,12 +19,15 @@ class VerifierPipeline:
         self._steps = steps
         self._total_weight = total
 
-    def __call__(self, prompt: str, completion: str) -> VerifyResult:
+    def __call__(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         evidence: list[str] = []
         weighted_score = 0.0
 
         for step in self._steps:
-            result = step.verifier(prompt, completion)
+            if expected is not None and accepts_expected(step.verifier):
+                result = step.verifier(prompt, completion, expected=expected)
+            else:
+                result = step.verifier(prompt, completion)
             vid = step.verifier.id
 
             if step.gate and not result.passed:
@@ -62,3 +65,11 @@ class VerifierPipeline:
                 confidence=1.0,
             ),
         )
+
+    @property
+    def id(self) -> str:
+        return "pipeline"
+
+    @property
+    def threshold(self) -> float:
+        return min(s.verifier.threshold for s in self._steps if not s.gate)

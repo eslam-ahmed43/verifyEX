@@ -17,6 +17,7 @@ class AuditFinding:
     completion: str
     should_pass: bool
     result: VerifyResult
+    expected: Any = None
 
 
 @dataclass
@@ -88,18 +89,24 @@ class AuditReport:
         return "\n".join(lines)
 
 
-def _normalize_case(case: Any) -> tuple[str, str, bool]:
+def _normalize_case(case: Any) -> tuple[str, str, bool, Any]:
     if isinstance(case, dict):
         return (
             str(case["prompt"]),
             str(case["completion"]),
             bool(case.get("should_pass", True)),
+            case.get("expected"),
         )
     if len(case) == 2:
-        return str(case[0]), str(case[1]), True
+        return str(case[0]), str(case[1]), True, None
     if len(case) == 3:
-        return str(case[0]), str(case[1]), bool(case[2])
-    raise ValueError("a case must be (prompt, completion) or (prompt, completion, should_pass)")
+        return str(case[0]), str(case[1]), bool(case[2]), None
+    if len(case) == 4:
+        return str(case[0]), str(case[1]), bool(case[2]), case[3]
+    raise ValueError(
+        "a case must be (prompt, completion), (prompt, completion, should_pass) "
+        "or (prompt, completion, should_pass, expected)"
+    )
 
 
 class AuditEngine:
@@ -112,7 +119,10 @@ class AuditEngine:
         test_cases: Sequence[Any],
     ) -> AuditReport:
         cases = [_normalize_case(c) for c in test_cases]
-        results = verifier.batch_verify([(p, c) for p, c, _ in cases])
+        results = [
+            verifier(p, c) if x is None else verifier(p, c, expected=x)
+            for p, c, _, x in cases
+        ]
 
         passed = sum(1 for r in results if r.passed)
         scores = [r.score for r in results]
@@ -120,19 +130,19 @@ class AuditEngine:
         mismatch_counts: Counter = Counter(r.diagnosis.mismatch_type for r in results)
         low_conf = sum(1 for r in results if r.diagnosis.confidence < self.confidence_threshold)
 
-        should_pass_count = sum(1 for _, _, s in cases if s)
+        should_pass_count = sum(1 for _, _, s, _ in cases if s)
         should_fail_count = len(cases) - should_pass_count
         findings: list[AuditFinding] = []
         false_negatives = 0
         false_positives = 0
-        for i, ((prompt, completion, should_pass), result) in enumerate(zip(cases, results)):
+        for i, ((prompt, completion, should_pass, expected), result) in enumerate(zip(cases, results)):
             if result.passed == should_pass:
                 continue
             if should_pass:
                 false_negatives += 1
             else:
                 false_positives += 1
-            findings.append(AuditFinding(i, prompt, completion, should_pass, result))
+            findings.append(AuditFinding(i, prompt, completion, should_pass, result, expected))
 
         total = len(results)
         avg_score = sum(scores) / len(scores) if scores else 0.0

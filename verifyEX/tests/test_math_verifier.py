@@ -105,3 +105,12 @@ def test_partial_credit_is_opt_in_and_capped():
     assert near.score <= 0.99
     assert 0.0 < far.score < near.score
     assert pc("#### 100", "100").score == 1.0
+
+
+def test_answer_tags():
+    v = MathVerifier()
+    assert v("q", "<think>6*7</think><answer>42</answer>", expected="42").passed
+    assert v("q", "<answer> 42. </answer>", expected="42").passed
+    assert v("q", "<answer>$1,000$</answer>", expected="1000").passed
+    assert not v("q", "<answer>41</answer>", expected="42").passed
+    assert not v("q", "<answer>420</answer>", expected="42").passed

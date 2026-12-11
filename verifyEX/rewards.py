@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+from typing import Any, Callable, Sequence
+
+from .core.base import accepts_expected
+
+
+def _text(item: Any) -> str:
+    if isinstance(item, str):
+        return item
+    if isinstance(item, dict):
+        return str(item.get("content", ""))
+    if isinstance(item, Sequence):
+        return "\n".join(_text(part) for part in item)
+    return str(item)
+
+
+def reward_function(
+    verifier: Callable[..., Any],
+    expected_column: str | None = "answer",
+    name: str | None = None,
+) -> Callable[..., list[float]]:
+    def fn(prompts: Sequence[Any], completions: Sequence[Any], **kwargs: Any) -> list[float]:
+        references = kwargs.get(expected_column) if expected_column else None
+        if references is not None and len(references) != len(completions):
+            raise ValueError(
+                f"column '{expected_column}' has {len(references)} values "
+                f"for {len(completions)} completions"
+            )
+        use_reference = references is not None and accepts_expected(verifier)
+        rewards: list[float] = []
+        for i, completion in enumerate(completions):
+            prompt = _text(prompts[i]) if i < len(prompts) else ""
+            if use_reference:
+                result = verifier(prompt, _text(completion), expected=references[i])
+            else:
+                result = verifier(prompt, _text(completion))
+            rewards.append(float(result.score))
+        return rewards
+
+    fn.__name__ = name or f"{getattr(verifier, 'id', 'verifyEX')}_reward"
+    return fn
