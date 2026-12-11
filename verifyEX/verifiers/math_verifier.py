@@ -1,35 +1,62 @@
 from __future__ import annotations
+
 import re
+from decimal import Decimal, InvalidOperation
+
 from ..core.base import BaseVerifier
-from ..core.types import VerifyResult, Diagnosis
+from ..core.types import Diagnosis, VerifyResult
+
+MAX_PARTIAL_SCORE = 0.99
+_NUMBER = r"([-+]?\d*\.?\d+)"
+_TRAILING = r"[\s.!*$)\]}]*$"
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_PATTERNS = [
+    re.compile(r"\\boxed\{\s*" + _NUMBER + r"\s*\}"),
+    re.compile(r"####\s*" + _NUMBER),
+    re.compile(r"answer[:\s]+(?:is\s+)?" + _NUMBER, re.IGNORECASE),
+    re.compile(r"=\s*" + _NUMBER + _TRAILING, re.MULTILINE),
+    re.compile(_NUMBER + _TRAILING, re.MULTILINE),
+]
 
 
 def _extract_number(text: str) -> str | None:
-    text = text.replace(",", "")
-    patterns = [
-        r"####\s*([-+]?\d*\.?\d+)",
-        r"answer[:\s]+(?:is\s+)?([-+]?\d*\.?\d+)",
-        r"=\s*([-+]?\d*\.?\d+)\s*$",
-        r"([-+]?\d*\.?\d+)\s*$",
-    ]
-    for pattern in patterns:
-        match = re.search(pattern, text, re.IGNORECASE | re.MULTILINE)
+    text = _THOUSANDS.sub("", text)
+    for pattern in _PATTERNS:
+        match = pattern.search(text)
         if match:
             return match.group(1).strip()
     return None
 
 
-def _normalize(value: str) -> str:
+def _to_decimal(value: str) -> Decimal | None:
     try:
-        return str(float(value))
-    except ValueError:
-        return value.strip().lower()
+        return Decimal(value)
+    except InvalidOperation:
+        return None
 
 
 class MathVerifier(BaseVerifier):
     id = "math_verifier"
-    version = "0.1.0"
+    version = "0.2.0"
     threshold = 1.0
+
+    def __init__(
+        self,
+        rel_tol: float = 1e-9,
+        abs_tol: float = 0.0,
+        partial_credit: bool = False,
+    ) -> None:
+        if rel_tol < 0 or abs_tol < 0:
+            raise ValueError("tolerances must not be negative")
+        self.partial_credit = partial_credit
+        self.rel_tol = Decimal(str(rel_tol))
+        self.abs_tol = Decimal(str(abs_tol))
+
+    def _equal(self, expected: Decimal, got: Decimal) -> bool:
+        if expected == got:
+            return True
+        allowed = max(self.rel_tol * max(abs(expected), abs(got)), self.abs_tol)
+        return abs(expected - got) <= allowed
 
     def verify(self, prompt: str, completion: str) -> VerifyResult:
         expected_raw = _extract_number(prompt)
@@ -61,44 +88,34 @@ class MathVerifier(BaseVerifier):
                 ),
             )
 
-        expected_norm = _normalize(expected_raw)
-        got_norm = _normalize(got_raw)
-
-        if expected_norm == got_norm:
-            return VerifyResult.ok(
-                score=1.0,
-                reason=f"correct: {got_raw}",
+        expected = _to_decimal(expected_raw)
+        got = _to_decimal(got_raw)
+        if expected is None or got is None:
+            return VerifyResult.fail(
+                reason="answer mismatch",
+                expected=expected_raw,
+                got=got_raw,
+                mismatch_type="wrong_answer",
             )
 
-        try:
-            exp_f = float(expected_norm)
-            got_f = float(got_norm)
-            rel_error = abs(exp_f - got_f) / (abs(exp_f) + 1e-9)
-            if rel_error < 0.001:
-                return VerifyResult.ok(score=1.0, reason=f"correct within tolerance: {got_raw}")
-            partial = max(0.0, 1.0 - rel_error)
-            mtype = "off_by_one" if abs(exp_f - got_f) == 1 else "wrong_value"
-            return VerifyResult(
-                score=round(partial, 4),
-                passed=False,
-                diagnosis=Diagnosis(
-                    summary=f"wrong numeric answer",
-                    expected=expected_raw,
-                    got=got_raw,
-                    mismatch_type=mtype,
-                    evidence=[
-                        f"expected {expected_raw}, got {got_raw}",
-                        f"relative error: {rel_error:.4f}",
-                    ],
-                    confidence=0.98,
-                ),
-            )
-        except ValueError:
-            pass
+        if self._equal(expected, got):
+            return VerifyResult.ok(score=1.0, reason=f"correct: {got_raw}")
 
-        return VerifyResult.fail(
-            reason=f"answer mismatch",
-            expected=expected_raw,
-            got=got_raw,
-            mismatch_type="wrong_answer",
+        rel_error = float(abs(expected - got) / (abs(expected) + Decimal("1e-9")))
+        partial = min(max(0.0, 1.0 - rel_error), MAX_PARTIAL_SCORE) if self.partial_credit else 0.0
+        mtype = "off_by_one" if abs(expected - got) == 1 else "wrong_value"
+        return VerifyResult(
+            score=round(partial, 4),
+            passed=False,
+            diagnosis=Diagnosis(
+                summary="wrong numeric answer",
+                expected=expected_raw,
+                got=got_raw,
+                mismatch_type=mtype,
+                evidence=[
+                    f"expected {expected_raw}, got {got_raw}",
+                    f"relative error: {rel_error:.4f}",
+                ],
+                confidence=0.98,
+            ),
         )

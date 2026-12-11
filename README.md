@@ -77,30 +77,46 @@ print(result.score)
 
 ### Audit
 
+A verifier is only as good as its agreement with the truth. Give the audit labeled cases, each saying whether the verifier **should** accept the completion, and it counts where the verifier is wrong in either direction:
+
 ```python
 from verifyEX import MathVerifier, AuditEngine
+from verifyEX.audit import math_cases
 
-audit = AuditEngine()
-cases = [
-    ("What is 2+2? #### 4", "#### 4"),
-    ("What is 10*5? #### 50", "#### 50"),
-    ("What is 100/4? #### 25", "The answer is 30"),
-]
-report = audit.run(MathVerifier(), cases)
+cases = math_cases(["42", "3.5", "1000", "12345"])
+report = AuditEngine().run(MathVerifier(), cases)
 print(report.summary())
 ```
 
 ```
 Verifier     : math_verifier
-Total cases  : 3
-Passed       : 2 (66.7%)
-Failed       : 1
-Avg score    : 0.9333
-Reliability  : 0.6667
-Mismatch types:
-  none: 2
-  wrong_value: 1
+Total cases  : 130
+Passed       : 63 (48.5%)
+Failed       : 67
+Reliability  : 1.0000
+Accuracy vs labels    : 1.0000
+False negatives       : 0 of 63 should-pass (0.0%)
+False positives       : 0 of 67 should-fail (0.0%)
 ```
+
+`math_cases` generates the labels for you. For each correct answer it produces completions that are equivalent (`42`, `42.`, `**42**`, `\boxed{42}`, `The answer is 42.`, `1,000`, ...) which must be accepted, and plausible wrong ones (off by one, off by ten, wrong sign, no number at all) which must be rejected. A false negative is a correct answer the verifier punished. A false positive is a wrong answer it rewarded.
+
+You can also write your own cases as `(prompt, completion, should_pass)` tuples or dicts. Cases without a label default to `should_pass=True`.
+
+With a looser verifier (`MathVerifier(rel_tol=1e-3)`) the same cases produce:
+
+```
+False positives       : 15 of 67 should-fail (22.4%)
+Misjudged cases (15):
+  #81 should FAIL, got PASS: '1001'
+  #82 should FAIL, got PASS: 'The answer is 1001.'
+  #83 should FAIL, got PASS: '\\boxed{1001}'
+  #84 should FAIL, got PASS: '999'
+  #85 should FAIL, got PASS: 'The answer is 999.'
+  ... and 10 more
+```
+
+This is how we found real bugs in our own `MathVerifier`, fixed in 0.7.0: it rejected `42.` and `\boxed{42}`, and its relative tolerance accepted `1001` for `1000`.
 
 ### Registry
 
@@ -119,6 +135,7 @@ print(registry.list_verifiers())
 ## Command line
 
 ```bash
+python -m verifyEX cases math --answers 42 3.5 1000 --out cases.jsonl
 python -m verifyEX audit math --cases cases.jsonl
 python -m verifyEX audit my_verifier.py:MyVerifier --cases cases.jsonl --min-reliability 0.9
 python -m verifyEX verify math --prompt "What is 2+2? #### 4" --completion "#### 4"
@@ -127,9 +144,9 @@ python -m verifyEX list
 
 `python -m verifyEX` works everywhere. If you install into a virtual environment (or with `pipx`), the shorter `verifyex` command is available too and takes the same arguments.
 
-`cases.jsonl` holds one JSON object per line with `prompt` and `completion` fields (a JSON array works too). The target can be a built-in name (`math`, `code`), a Python file containing a `BaseVerifier` subclass, or a name from your local registry.
+`cases.jsonl` holds one JSON object per line with `prompt` and `completion` fields, and an optional `should_pass` (true or false, default true). A JSON array works too. The target can be a built-in name (`math`, `code`), a Python file containing a `BaseVerifier` subclass, or a name from your local registry.
 
-`--min-reliability` makes the command exit with code 1 when the score is too low, so you can gate a CI pipeline on verifier quality. `--json` prints the report as JSON.
+`--min-reliability` makes the command exit with code 1 when the score is too low, so you can gate a CI pipeline on verifier quality. `--json` prints the report as JSON, including every misjudged case.
 
 ---
 
@@ -177,6 +194,18 @@ Every verifier returns a `VerifyResult`:
 | `TagFormatVerifier` | `<think>...</think><answer>...</answer>` style output format | 1.0 |
 | `JSONVerifier` | Valid JSON with required keys and types | 1.0 |
 | `RegexVerifier` | Completion must (or must not) match a pattern | 1.0 |
+
+### Math answers
+
+`MathVerifier` pulls the final number out of the completion (`####`, `\boxed{}`, "the answer is", or a trailing number, ignoring markdown, `$` and a trailing period) and compares it exactly. Thousands separators are understood. It is strict by default: `1001` is not `1000`.
+
+```python
+MathVerifier()                       # exact match
+MathVerifier(rel_tol=1e-3)           # opt in to a relative tolerance
+MathVerifier(partial_credit=True)    # wrong answers get a score below 0.99 instead of 0
+```
+
+Wrong answers score 0 by default so that a model cannot collect reward by guessing numbers near the right one. Run `verifyex cases math --answers ...` and audit before loosening anything.
 
 ### Running model-generated code
 
@@ -287,10 +316,10 @@ class FormatVerifier(BaseVerifier):
 ## Reliability Score
 
 ```
-reliability = pass_rate × (1 - 0.2 × low_confidence_penalty)
+reliability = accuracy × (1 - 0.2 × low_confidence_fraction)
 ```
 
-A verifier with 80% pass rate but 50% low-confidence results scores lower than one with 70% pass rate and no uncertainty.
+`accuracy` is the share of verdicts that agree with the `should_pass` labels. `low_confidence_fraction` is the share of verdicts whose own confidence is below 0.8. A verifier that is right 90% of the time but unsure about half its verdicts scores lower than one that is right 85% of the time and sure of itself. For unlabeled cases (everything defaults to `should_pass=True`), accuracy is simply the pass rate.
 
 ---
 

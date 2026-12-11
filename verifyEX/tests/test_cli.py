@@ -130,3 +130,57 @@ def test_split_target_windows_paths():
     assert split_target("v.py:Foo") == ("v.py", "Foo")
     assert split_target("v.py") == ("v.py", "")
     assert split_target("gsm8k") == ("gsm8k", "")
+
+
+def test_cases_command_writes_labeled_file(tmp_path, capsys):
+    out = tmp_path / "gen.jsonl"
+    assert main(["cases", "math", "--answers", "42", "-7", "1000", "--out", str(out)]) == 0
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert any(r["should_pass"] for r in rows)
+    assert any(not r["should_pass"] for r in rows)
+    assert all(set(r) == {"prompt", "completion", "should_pass"} for r in rows)
+
+
+def test_cases_command_rejects_non_numbers():
+    with pytest.raises(SystemExit):
+        main(["cases", "math", "--answers", "abc"])
+
+
+def test_generated_cases_audit_cleanly(tmp_path, capsys):
+    out = tmp_path / "gen.jsonl"
+    main(["cases", "math", "--answers", "42", "3.5", "1000", "12345", "--out", str(out)])
+    capsys.readouterr()
+    code = main(["audit", "math", "--cases", str(out), "--json", "--min-reliability", "1.0"])
+    data = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert data["false_negatives"] == 0
+    assert data["false_positives"] == 0
+    assert data["misjudged"] == []
+
+
+def test_audit_labels_catch_a_lenient_verifier(tmp_path, capsys):
+    f = tmp_path / "lenient.py"
+    f.write_text(
+        "from verifyEX import BaseVerifier, VerifyResult\n"
+        "class Lenient(BaseVerifier):\n"
+        "    id = 'lenient'\n"
+        "    threshold = 1.0\n"
+        "    def verify(self, prompt, completion):\n"
+        "        return VerifyResult.ok(1.0, 'always yes')\n",
+        encoding="utf-8",
+    )
+    cases = write_cases(tmp_path, [
+        {"prompt": "p", "completion": "right", "should_pass": True},
+        {"prompt": "p", "completion": "wrong", "should_pass": False},
+    ])
+    code = main(["audit", str(f), "--cases", cases, "--json", "--min-reliability", "0.9"])
+    data = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert data["false_positives"] == 1
+    assert data["misjudged"][0]["completion"] == "wrong"
+
+
+def test_invalid_should_pass_exits(tmp_path):
+    bad = write_cases(tmp_path, [{"prompt": "p", "completion": "c", "should_pass": "yes"}])
+    with pytest.raises(SystemExit):
+        main(["audit", "math", "--cases", bad])
