@@ -38,12 +38,12 @@ class CodeVerifier(BaseVerifier):
         self.timeout = timeout
         self.memory_limit_mb = memory_limit_mb
 
-    def _run(self, code: str) -> dict:
+    def _run(self, code: str, test_cases: list[tuple[str, str]]) -> dict:
         marker = f"@@verifyEX-{uuid.uuid4().hex}@@"
         payload = json.dumps(
             {
                 "code": code,
-                "cases": [[str(c), str(e)] for c, e in self.test_cases],
+                "cases": [[str(c), str(e)] for c, e in test_cases],
                 "marker": marker,
                 "memory_limit_mb": self.memory_limit_mb,
             }
@@ -71,9 +71,10 @@ class CodeVerifier(BaseVerifier):
                     break
         return {"status": "crash", "returncode": proc.returncode}
 
-    def verify(self, prompt: str, completion: str) -> VerifyResult:
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        test_cases = self.test_cases if expected is None else [(str(c), str(e)) for c, e in expected]
         code = _extract_code(completion)
-        outcome = self._run(code)
+        outcome = self._run(code, test_cases)
         status = outcome["status"]
 
         if status == "timeout":
@@ -101,7 +102,7 @@ class CodeVerifier(BaseVerifier):
                 mismatch_type="runtime_error",
             )
 
-        if not self.test_cases:
+        if not test_cases:
             return VerifyResult.ok(score=1.0, reason="code executes without error (no test cases provided)")
 
         passed = 0
@@ -116,7 +117,7 @@ class CodeVerifier(BaseVerifier):
             else:
                 evidence.append(f"[ERROR] {call} raised {case['error']}")
 
-        total = len(self.test_cases)
+        total = len(test_cases)
         score = round(passed / total, 4)
         if score == 1.0:
             return VerifyResult(

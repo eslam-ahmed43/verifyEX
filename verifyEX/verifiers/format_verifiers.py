@@ -45,7 +45,7 @@ class RegexVerifier(BaseVerifier):
         if name is not None:
             self.id = name
 
-    def verify(self, prompt: str, completion: str) -> VerifyResult:
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         matcher = self._compiled.fullmatch if self.mode == "fullmatch" else self._compiled.search
         found = matcher(completion) is not None
         if found == self.must_match:
@@ -101,7 +101,7 @@ class JSONVerifier(BaseVerifier):
                 continue
         raise ValueError("no valid JSON found in completion")
 
-    def verify(self, prompt: str, completion: str) -> VerifyResult:
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         try:
             data = self._load(completion)
         except ValueError as exc:
@@ -161,7 +161,7 @@ class TagFormatVerifier(BaseVerifier):
         if name is not None:
             self.id = name
 
-    def verify(self, prompt: str, completion: str) -> VerifyResult:
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         problems: list[str] = []
         mismatch = "none"
         spans: list[tuple[int, int]] = []

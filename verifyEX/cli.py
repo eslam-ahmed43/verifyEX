@@ -98,7 +98,7 @@ def resolve_verifier(target: str, registry_dir: str | None) -> BaseVerifier:
         )
 
 
-def load_cases(path: str) -> list[tuple[str, str, bool]]:
+def load_cases(path: str) -> list[tuple[str, str, bool, object]]:
     file = Path(path).expanduser()
     if not file.is_file():
         raise SystemExit(f"error: cases file not found: {file}")
@@ -115,7 +115,7 @@ def load_cases(path: str) -> list[tuple[str, str, bool]]:
     except json.JSONDecodeError as exc:
         raise SystemExit(f"error: invalid JSON in {file}: {exc}")
 
-    cases: list[tuple[str, str, bool]] = []
+    cases: list[tuple[str, str, bool, object]] = []
     for i, row in enumerate(rows, start=1):
         if not isinstance(row, dict) or "prompt" not in row or "completion" not in row:
             raise SystemExit(
@@ -124,7 +124,7 @@ def load_cases(path: str) -> list[tuple[str, str, bool]]:
         should_pass = row.get("should_pass", True)
         if not isinstance(should_pass, bool):
             raise SystemExit(f"error: case {i} in {file.name}: 'should_pass' must be true or false")
-        cases.append((str(row["prompt"]), str(row["completion"]), should_pass))
+        cases.append((str(row["prompt"]), str(row["completion"]), should_pass, row.get("expected")))
     return cases
 
 

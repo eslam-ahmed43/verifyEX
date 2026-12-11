@@ -6,6 +6,7 @@ from .verifiers import (
 from .compose import VerifierPipeline, WeightedVerifier
 from .audit import AuditEngine, AuditReport
 from .registry import VerifierRegistry, RegistryEntry
+from .rewards import reward_function
 
 __all__ = [
     "VerifyResult", "Diagnosis", "BaseVerifier",
@@ -14,4 +15,5 @@ __all__ = [
     "VerifierPipeline", "WeightedVerifier",
     "AuditEngine", "AuditReport",
     "VerifierRegistry", "RegistryEntry",
+    "reward_function",
 ]

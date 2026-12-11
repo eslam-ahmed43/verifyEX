@@ -62,6 +62,33 @@ print(result.score)    # 1.0
 print(result.diagnosis.summary)  # "correct: 42"
 ```
 
+Training datasets usually keep the ground truth in its own column, not inside the prompt. Pass it with `expected`:
+
+```python
+v = MathVerifier()
+v("What is 15 + 27?", "The answer is 42", expected="42").passed   # True
+```
+
+`expected` is the reference answer for `MathVerifier`, a list of `(call, output)` test cases for `CodeVerifier`, and the `{expected}` placeholder for `LLMJudgeVerifier`. Format verifiers (`RegexVerifier`, `JSONVerifier`, `TagFormatVerifier`) ignore it, so one pipeline can mix them. A verifier you write yourself receives it if `verify` accepts an `expected` argument.
+
+### Use as a training reward
+
+`reward_function` turns any verifier or pipeline into the `reward_fn(prompts, completions, **kwargs)` shape that GRPO-style trainers such as TRL call. Extra dataset columns arrive as keyword arguments, and chat-format completions are handled.
+
+```python
+from verifyEX import MathVerifier, TagFormatVerifier, VerifierPipeline, WeightedVerifier, reward_function
+
+pipeline = VerifierPipeline([
+    WeightedVerifier(MathVerifier(), weight=0.8),
+    WeightedVerifier(TagFormatVerifier(), weight=0.2),
+])
+reward = reward_function(pipeline, expected_column="answer")
+
+reward(["6*7?"], ["<think>6*7</think><answer>42</answer>"], answer=["42"])   # [1.0]
+```
+
+Pass `reward` to your trainer's reward-function list. verifyEX does not import any trainer library.
+
 ### Compose
 
 ```python
@@ -144,7 +171,7 @@ python -m verifyEX list
 
 `python -m verifyEX` works everywhere. If you install into a virtual environment (or with `pipx`), the shorter `verifyex` command is available too and takes the same arguments.
 
-`cases.jsonl` holds one JSON object per line with `prompt` and `completion` fields, and an optional `should_pass` (true or false, default true). A JSON array works too. The target can be a built-in name (`math`, `code`), a Python file containing a `BaseVerifier` subclass, or a name from your local registry.
+`cases.jsonl` holds one JSON object per line with `prompt` and `completion` fields, an optional `should_pass` (true or false, default true), and an optional `expected` reference answer. A JSON array works too. The target can be a built-in name (`math`, `code`), a Python file containing a `BaseVerifier` subclass, or a name from your local registry.
 
 `--min-reliability` makes the command exit with code 1 when the score is too low, so you can gate a CI pipeline on verifier quality. `--json` prints the report as JSON, including every misjudged case.
 
@@ -305,11 +332,13 @@ class FormatVerifier(BaseVerifier):
     version = "0.1.0"
     threshold = 1.0
 
-    def verify(self, prompt: str, completion: str) -> VerifyResult:
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         if completion.startswith("Answer:"):
             return VerifyResult.ok(1.0, "correct format")
         return VerifyResult.fail("missing prefix", expected="Answer: ...", got=completion[:50])
 ```
+
+The `expected=None` argument is optional. Leave it out if your verifier does not use a reference answer; calling such a verifier with `expected=...` raises a clear `TypeError`, and a pipeline simply does not pass it on.
 
 ---
 
