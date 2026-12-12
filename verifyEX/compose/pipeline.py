@@ -13,6 +13,9 @@ class WeightedVerifier:
 
 class VerifierPipeline:
     def __init__(self, steps: list[WeightedVerifier]) -> None:
+        for s in steps:
+            if s.weight < 0:
+                raise ValueError("weights must not be negative")
         total = sum(s.weight for s in steps if not s.gate)
         if total == 0:
             raise ValueError("pipeline must have at least one non-gate verifier")

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 from typing import Callable
@@ -38,20 +39,24 @@ def _fill(template: str, values: dict[str, str]) -> str:
 
 def _parse_reply(reply: str) -> tuple[float, str, float | None]:
     text = reply.strip()
-    block = _JSON_BLOCK.search(text)
-    if block:
+    decoder = json.JSONDecoder()
+    for start in (i for i, ch in enumerate(text) if ch == "{"):
         try:
-            data = json.loads(block.group(0))
-            if isinstance(data, dict) and "score" in data:
+            data, _ = decoder.raw_decode(text[start:])
+        except ValueError:
+            continue
+        if isinstance(data, dict) and "score" in data:
+            try:
                 score = float(data["score"])
-                reasoning = str(data.get("reasoning", "")).strip()
                 conf = data.get("confidence")
                 conf = float(conf) if conf is not None else None
-                if conf is not None:
-                    conf = min(1.0, max(0.0, conf))
-                return score, reasoning, conf
-        except (ValueError, TypeError):
-            pass
+            except (ValueError, TypeError):
+                continue
+            if not math.isfinite(score) or (conf is not None and not math.isfinite(conf)):
+                continue
+            if conf is not None:
+                conf = min(1.0, max(0.0, conf))
+            return score, str(data.get("reasoning", "")).strip(), conf
     match = _SCORE_FALLBACK.search(text)
     if match:
         return float(match.group(1)), "", None

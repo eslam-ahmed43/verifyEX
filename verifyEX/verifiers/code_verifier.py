@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,23 @@ def _extract_code(text: str) -> str:
     return text.strip()
 
 
+def _kill_tree(proc: subprocess.Popen) -> None:
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                capture_output=True, timeout=10,
+            )
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except Exception:
+        pass
+    try:
+        proc.kill()
+    except Exception:
+        pass
+
+
 class CodeVerifier(BaseVerifier):
     id = "code_verifier"
     version = "0.2.0"
@@ -31,12 +50,14 @@ class CodeVerifier(BaseVerifier):
         test_cases: list[tuple[str, str]] | None = None,
         timeout: float = 5.0,
         memory_limit_mb: int | None = None,
+        run_only: bool = False,
     ) -> None:
         if timeout <= 0:
             raise ValueError("timeout must be positive")
         self.test_cases = test_cases or []
         self.timeout = timeout
         self.memory_limit_mb = memory_limit_mb
+        self.run_only = run_only
 
     def _run(self, code: str, test_cases: list[tuple[str, str]]) -> dict:
         marker = f"@@verifyEX-{uuid.uuid4().hex}@@"
@@ -49,21 +70,34 @@ class CodeVerifier(BaseVerifier):
             }
         )
         with tempfile.TemporaryDirectory(prefix="verifyex-", ignore_cleanup_errors=True) as workdir:
+            kwargs: dict = {}
+            if os.name == "nt":
+                kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+            else:
+                kwargs["start_new_session"] = True
+            proc = subprocess.Popen(
+                [sys.executable, "-E", "-P", str(_RUNNER)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                cwd=workdir,
+                **kwargs,
+            )
             try:
-                proc = subprocess.run(
-                    [sys.executable, "-E", "-P", str(_RUNNER)],
-                    input=payload,
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                    errors="replace",
-                    timeout=self.timeout,
-                    cwd=workdir,
-                )
+                stdout, _ = proc.communicate(payload, timeout=self.timeout)
             except subprocess.TimeoutExpired:
+                _kill_tree(proc)
+                try:
+                    proc.communicate(timeout=5)
+                except Exception:
+                    pass
                 return {"status": "timeout"}
+            _kill_tree(proc)
 
-        for line in reversed(proc.stdout.splitlines()):
+        for line in reversed(stdout.splitlines()):
             if line.startswith(marker):
                 try:
                     return json.loads(line[len(marker):])
@@ -103,7 +137,13 @@ class CodeVerifier(BaseVerifier):
             )
 
         if not test_cases:
-            return VerifyResult.ok(score=1.0, reason="code executes without error (no test cases provided)")
+            if self.run_only:
+                return VerifyResult.ok(score=1.0, reason="code executes without error (run_only)")
+            return VerifyResult.fail(
+                reason="no test cases provided; pass test_cases/expected, or run_only=True to only check that code runs",
+                got=code[:200],
+                mismatch_type="no_test_cases",
+            )
 
         passed = 0
         evidence = []

@@ -2,7 +2,7 @@
 
 **Composable, auditable, and portable verifiers for LLM post-training.**
 
-verifyEX is a zero-dependency Python library that fills the gap between reward signal generation and reward signal trust. It gives you three things no existing tool provides together:
+verifyEX is a zero-dependency Python library that fills the gap between reward signal generation and reward signal trust. It combines three things in one small library:
 
 1. **Audit** — measure how reliable a verifier actually is
 2. **Compose** — combine verifiers with weighted scoring and gate logic
@@ -96,7 +96,7 @@ from verifyEX import MathVerifier, CodeVerifier, VerifierPipeline, WeightedVerif
 
 pipeline = VerifierPipeline([
     WeightedVerifier(MathVerifier(), weight=0.7),
-    WeightedVerifier(CodeVerifier(), weight=0.3, gate=True),
+    WeightedVerifier(CodeVerifier(run_only=True), weight=0.3, gate=True),
 ])
 result = pipeline("prompt", "completion")
 print(result.score)
@@ -236,7 +236,7 @@ Wrong answers score 0 by default so that a model cannot collect reward by guessi
 
 ### Running model-generated code
 
-`CodeVerifier` executes the completion in a **separate Python process** with a timeout (5 seconds by default), so an infinite loop, `sys.exit()` or a crash in the generated code cannot hang or kill your training run. It reports these as `timeout`, `runtime_error` or `crash` instead.
+Without `test_cases` (or `expected`), `CodeVerifier` scores 0 with mismatch type `no_test_cases`, so untested code is never rewarded by accident. Pass `run_only=True` if you only want to check that the code runs. `CodeVerifier` executes the completion in a **separate Python process** with a timeout (5 seconds by default), so an infinite loop, `sys.exit()` or a crash in the generated code cannot hang or kill your training run. It reports these as `timeout`, `runtime_error` or `crash` instead.
 
 ```python
 from verifyEX import CodeVerifier
@@ -250,7 +250,7 @@ verifier = CodeVerifier(
 
 `memory_limit_mb` is enforced on Linux and macOS only.
 
-This is process isolation, **not a security sandbox**. The generated code still runs with your user's permissions and can read files and use the network. If completions come from an untrusted source, run verifyEX inside a container or VM. Each check starts a new Python process, which costs a few tens of milliseconds.
+On timeout the whole process group is killed (best effort on Windows). This is process isolation, **not a security sandbox**. The generated code still runs with your user's permissions and can read files and use the network. If completions come from an untrusted source, run verifyEX inside a container or VM. Each check starts a new Python process, which costs a few tens of milliseconds.
 
 ### Accuracy plus format
 

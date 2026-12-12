@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import json
+import re
 import sys
 import shutil
 from dataclasses import dataclass, field, asdict
@@ -30,6 +31,9 @@ class RegistryEntry:
         return cls(**data)
 
 
+_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
 class VerifierRegistry:
     def __init__(self, registry_dir: str | Path = "~/.verifyEX/registry"):
         self.registry_dir = Path(registry_dir).expanduser()
@@ -52,6 +56,18 @@ class VerifierRegistry:
                 indent=2,
             )
 
+    def _dir_for(self, name: str) -> Path:
+        if not isinstance(name, str) or not _NAME.match(name) or ".." in name:
+            raise ValueError(
+                f"invalid verifier name {name!r}: use letters, digits, '.', '_' or '-' "
+                "and start with a letter or digit"
+            )
+        root = self.registry_dir.resolve()
+        path = (root / name).resolve()
+        if path.parent != root:
+            raise ValueError(f"invalid verifier name {name!r}")
+        return path
+
     def publish(
         self,
         verifier: BaseVerifier,
@@ -65,7 +81,7 @@ class VerifierRegistry:
         module = sys.modules.get(module_name)
         module_file = getattr(module, "__file__", None) or ""
 
-        dest_dir = self.registry_dir / name
+        dest_dir = self._dir_for(name)
         dest_dir.mkdir(parents=True, exist_ok=True)
 
         if module_file and Path(module_file).exists():
@@ -143,7 +159,7 @@ class VerifierRegistry:
     def remove(self, name: str) -> None:
         if name not in self._index:
             raise KeyError(f"Verifier '{name}' not found in registry.")
-        dest_dir = self.registry_dir / name
+        dest_dir = self._dir_for(name)
         if dest_dir.exists():
             shutil.rmtree(dest_dir)
         del self._index[name]

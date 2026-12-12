@@ -21,6 +21,10 @@ def reward_function(
     name: str | None = None,
 ) -> Callable[..., list[float]]:
     def fn(prompts: Sequence[Any], completions: Sequence[Any], **kwargs: Any) -> list[float]:
+        if len(prompts) != len(completions):
+            raise ValueError(
+                f"got {len(prompts)} prompts for {len(completions)} completions"
+            )
         references = kwargs.get(expected_column) if expected_column else None
         if references is not None and len(references) != len(completions):
             raise ValueError(
@@ -30,7 +34,7 @@ def reward_function(
         use_reference = references is not None and accepts_expected(verifier)
         rewards: list[float] = []
         for i, completion in enumerate(completions):
-            prompt = _text(prompts[i]) if i < len(prompts) else ""
+            prompt = _text(prompts[i])
             if use_reference:
                 result = verifier(prompt, _text(completion), expected=references[i])
             else:
