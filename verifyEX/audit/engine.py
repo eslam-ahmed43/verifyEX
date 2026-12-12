@@ -51,6 +51,15 @@ class AuditReport:
             return None
         return self.false_positives / self.should_fail_count
 
+    @property
+    def balanced_accuracy(self) -> float | None:
+        rates = []
+        if self.should_pass_count:
+            rates.append(1 - self.false_negatives / self.should_pass_count)
+        if self.should_fail_count:
+            rates.append(1 - self.false_positives / self.should_fail_count)
+        return sum(rates) / len(rates) if rates else None
+
     def summary(self) -> str:
         lines = [
             f"Verifier     : {self.verifier_id}",
@@ -63,6 +72,8 @@ class AuditReport:
             f"Low confidence results: {self.low_confidence_count}",
             f"Accuracy vs labels    : {self.accuracy:.4f}",
         ]
+        if self.balanced_accuracy is not None:
+            lines.append(f"Balanced accuracy     : {self.balanced_accuracy:.4f}")
         if self.should_pass_count:
             lines.append(
                 f"False negatives       : {self.false_negatives} of {self.should_pass_count} "

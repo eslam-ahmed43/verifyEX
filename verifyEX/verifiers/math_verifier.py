@@ -23,9 +23,9 @@ _PATTERNS = [
 def _extract_number(text: str) -> str | None:
     text = _THOUSANDS.sub("", text)
     for pattern in _PATTERNS:
-        match = pattern.search(text)
-        if match:
-            return match.group(1).strip()
+        matches = list(pattern.finditer(text))
+        if matches:
+            return matches[-1].group(1).strip()
     return None
 
 

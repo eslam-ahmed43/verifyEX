@@ -31,7 +31,7 @@ def test_runtime_error():
 
 
 def test_no_test_cases_exec_ok():
-    v = CodeVerifier()
+    v = CodeVerifier(run_only=True)
     r = v("", "x = 1 + 1")
     assert r.passed
 
@@ -90,7 +90,7 @@ def test_test_case_error_is_reported():
 
 
 def test_main_guard_does_not_run():
-    v = CodeVerifier()
+    v = CodeVerifier(run_only=True)
     r = v("", "if __name__ == '__main__':\n    raise RuntimeError('should not run')")
     assert r.passed
 
