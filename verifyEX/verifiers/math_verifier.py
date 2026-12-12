@@ -10,18 +10,29 @@ MAX_PARTIAL_SCORE = 0.99
 _NUMBER = r"([-+]?\d*\.?\d+)"
 _TRAILING = r"[\s.!*$)\]}]*$"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_LATEX_JOIN = re.compile(r"\\[,!;:]")
+_LATEX_NOISE = re.compile(
+    r"\\\\|\\[()\[\]]|\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})?|\\hline|\\ |\$+|&"
+)
+_NOT_AN_EXPRESSION = r"(?!\s*(?:[-+*/^\u00d7]|\\times|\\cdot|\\div)|\.?\d)"
 _PATTERNS = [
     re.compile(r"\\boxed\{\s*" + _NUMBER + r"\s*\}"),
-    re.compile(r"<answer>\s*\$?\s*" + _NUMBER + r"[\s.$]*</answer>", re.IGNORECASE),
+    re.compile(r"<answer>\s*" + _NUMBER + r"[\s.]*</answer>", re.IGNORECASE),
     re.compile(r"####\s*" + _NUMBER),
-    re.compile(r"answer[:\s]+(?:is\s+)?" + _NUMBER, re.IGNORECASE),
+    re.compile(r"answer\s*(?:is\s*)?[:=]?\s*" + _NUMBER, re.IGNORECASE),
     re.compile(r"=\s*" + _NUMBER + _TRAILING, re.MULTILINE),
     re.compile(_NUMBER + _TRAILING, re.MULTILINE),
+    re.compile(r"=\s*" + _NUMBER + _NOT_AN_EXPRESSION),
 ]
 
 
+def _normalize(text: str) -> str:
+    text = _LATEX_JOIN.sub("", text)
+    return _LATEX_NOISE.sub(" ", text)
+
+
 def _extract_number(text: str) -> str | None:
-    text = _THOUSANDS.sub("", text)
+    text = _THOUSANDS.sub("", _normalize(text))
     for pattern in _PATTERNS:
         matches = list(pattern.finditer(text))
         if matches:

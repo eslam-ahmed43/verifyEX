@@ -224,7 +224,7 @@ Every verifier returns a `VerifyResult`:
 
 ### Math answers
 
-`MathVerifier` pulls the final number out of the completion (`####`, `\boxed{}`, "the answer is", or a trailing number, ignoring markdown, `$` and a trailing period) and compares it exactly. Thousands separators are understood. It is strict by default: `1001` is not `1000`.
+`MathVerifier` pulls the final number out of the completion (`<answer>`, `####`, `\boxed{}`, "the answer is", a final `= N`, or a trailing number, ignoring markdown, `$`, LaTeX delimiters such as `\( \)`, `\[ \]` and `$$`, and a trailing period) and compares it exactly. When several candidates appear, the last one wins. Thousands separators are understood. It is strict by default: `1001` is not `1000`.
 
 ```python
 MathVerifier()                       # exact match

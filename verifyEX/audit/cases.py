@@ -36,6 +36,10 @@ def equivalent_math_completions(answer: str) -> list[str]:
         f"\\boxed{{{base}}}",
         f"${base}$",
         f"<think>Let me work it out.</think><answer>{base}</answer>",
+        f"Thus, the answer is \\( {base} \\).",
+        f"First \\( 2 + 2 = 4 \\), so \\( x = {base} \\).",
+        f"The final answer is:\n\\[{base}\\]",
+        f"$$\\begin{{aligned}} x &= {base} \\end{{aligned}}$$",
     ]
     if _is_integer(value):
         integer = int(value)
@@ -74,7 +78,7 @@ def math_cases(answers: Iterable[str]) -> list[Case]:
         for completion in equivalent_math_completions(answer):
             cases.append((prompt, completion, True))
         for wrong in wrong_math_answers(answer):
-            for template in ("{}", "The answer is {}.", "\\boxed{{{}}}", "<answer>{}</answer>"):
+            for template in ("{}", "The answer is {}.", "\\boxed{{{}}}", "<answer>{}</answer>", "\\( x = {} \\)", "The final answer is:\n\\[{}\\]"):
                 cases.append((prompt, template.format(wrong), False))
         cases.append((prompt, "I cannot determine the result.", False))
     return cases
