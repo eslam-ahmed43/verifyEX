@@ -352,6 +352,32 @@ reliability = accuracy × (1 - 0.2 × low_confidence_fraction)
 
 ---
 
+## Does it matter? A controlled experiment
+
+The audit found problems in an earlier release of the built-in `MathVerifier` (0.6.0): it rejected correct answers such as `\boxed{42}`, `42.` and `**42**`, and it gave near-miss wrong answers almost full credit. To see whether that changes training, the same GRPO run was repeated with only the verifier version changed (Qwen2.5-0.5B-Instruct, TRL 1.20, 150 steps, 2400 training problems: two-digit by two-digit and three-digit by one-digit multiplication, and four-digit addition, one T4 GPU).
+
+Real accuracy on 200 held-out questions, scored by an independent checker that does not use verifyEX (800 samples at temperature 1.0, and a greedy run):
+
+| verifyEX | seed | before training | after (sampled) | after (greedy) |
+|---|---|---|---|---|
+| 0.6.0 | 1 | 37.8% | 57.6% | 59.5% |
+| 0.6.0 | 2 | 36.0% | 72.8% | 78.0% |
+| 0.8.1 | 1 | 37.8% | 84.1% | 87.0% |
+| 0.8.2 | 1 | 37.8% | 85.1% | 87.0% |
+| 0.8.2 | 2 | 36.0% | 80.8% | 84.0% |
+
+On the model's real outputs before training, 0.6.0 rejected 61% to 67% of the correct answers, and 0.8.2 rejects about 2.5%. In one 0.6.0 run the trained model learned to satisfy the verifier instead of the task: the verifier passed 77% of its answers while 73% were actually correct, and 17% of the wrong answers were accepted.
+
+What this does and does not show:
+
+- Two seeds per version, one small model, one task. The direction was the same in both paired seeds (+27.5 and +8.0 points), but the size of the gap varies a lot between runs, and this is not a significance test.
+- It compares two releases of verifyEX, not verifyEX against other libraries.
+- It shows that verifier bugs of this kind change training outcomes, and that the labeled audit finds them. It does not promise a particular improvement on your model or task.
+
+Reproduce it with `examples/grpo_ab_test.ipynb` (set `VERSION` and `SEED`, run on a free Kaggle GPU).
+
+---
+
 ## License
 
 Apache 2.0
