@@ -14,13 +14,12 @@ _LATEX_JOIN = re.compile(r"\\[,!;:]")
 _LATEX_NOISE = re.compile(
     r"\\\\|\\[()\[\]]|\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})?|\\hline|\\ |\$+|&"
 )
-_NOT_AN_EXPRESSION = r"(?!\s*(?:[-+*/^\u00d7]|\\times|\\cdot|\\div)|\.?\d)"
+_NOT_AN_EXPRESSION = r"(?!\s*(?:[-+*/^=\u00d7\u00f7]|\\times|\\cdot|\\div)\s*[\d(.\\]|\.?\d|\)\s*\d)"
 _PATTERNS = [
     re.compile(r"\\boxed\{\s*" + _NUMBER + r"\s*\}"),
     re.compile(r"<answer>\s*" + _NUMBER + r"[\s.]*</answer>", re.IGNORECASE),
     re.compile(r"####\s*" + _NUMBER),
-    re.compile(r"answer\s*(?:is\s*)?[:=]?\s*" + _NUMBER, re.IGNORECASE),
-    re.compile(r"=\s*" + _NUMBER + _TRAILING, re.MULTILINE),
+    re.compile(r"answer\s*(?:is\s*)?[:=]?\s*" + _NUMBER + _NOT_AN_EXPRESSION, re.IGNORECASE),
     re.compile(_NUMBER + _TRAILING, re.MULTILINE),
     re.compile(r"=\s*" + _NUMBER + _NOT_AN_EXPRESSION),
 ]

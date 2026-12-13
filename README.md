@@ -6,13 +6,13 @@ verifyEX is a zero-dependency Python library that fills the gap between reward s
 
 1. **Audit** — measure how reliable a verifier actually is
 2. **Compose** — combine verifiers with weighted scoring and gate logic
-3. **Registry** — publish and pull verifiers like packages
+3. **Registry** — save and load verifiers by name (local, on your machine)
 
 ---
 
 ## Why verifyEX
 
-RLVR (Reinforcement Learning with Verifiable Rewards) is the dominant post-training paradigm in 2026. Every major reasoning model — DeepSeek-R1, QwQ, o1 — was trained with verifiers. But the verifiers themselves are untested black boxes.
+RLVR (Reinforcement Learning with Verifiable Rewards) is a widely used way to post-train reasoning models; DeepSeek-R1 is a well-known example. The reward comes from a verifier, and the verifiers themselves are rarely tested.
 
 Existing tools handle the *wire protocol* between agents and environments (ORS), or wrap specific frameworks (NeMo, OpenEnv). None of them let you:
 
@@ -354,7 +354,7 @@ reliability = accuracy × (1 - 0.2 × low_confidence_fraction)
 
 ## Does it matter? A controlled experiment
 
-The audit found problems in an earlier release of the built-in `MathVerifier` (0.6.0): it rejected correct answers such as `\boxed{42}`, `42.` and `**42**`, and it gave near-miss wrong answers almost full credit. To see whether that changes training, the same GRPO run was repeated with only the verifier version changed (Qwen2.5-0.5B-Instruct, TRL 1.20, 150 steps, 2400 training problems: two-digit by two-digit and three-digit by one-digit multiplication, and four-digit addition, one T4 GPU).
+The audit found problems in an earlier release of the built-in `MathVerifier` (0.6.0): it rejected correct answers such as `\boxed{42}`, `42.` and `**42**`, and it gave near-miss wrong answers almost full credit. To see what that does, the same GRPO run was repeated with only the verifier version changed (Qwen2.5-0.5B-Instruct, TRL 1.20, 150 steps, 2400 training problems: two-digit by two-digit and three-digit by one-digit multiplication, and four-digit addition, one T4 GPU, three seeds per version).
 
 Real accuracy on 200 held-out questions, scored by an independent checker that does not use verifyEX (800 samples at temperature 1.0, and a greedy run):
 
@@ -362,19 +362,21 @@ Real accuracy on 200 held-out questions, scored by an independent checker that d
 |---|---|---|---|---|
 | 0.6.0 | 1 | 37.8% | 57.6% | 59.5% |
 | 0.6.0 | 2 | 36.0% | 72.8% | 78.0% |
-| 0.8.1 | 1 | 37.8% | 84.1% | 87.0% |
+| 0.6.0 | 3 | 34.5% | 73.5% | 79.0% |
 | 0.8.2 | 1 | 37.8% | 85.1% | 87.0% |
 | 0.8.2 | 2 | 36.0% | 80.8% | 84.0% |
+| 0.8.2 | 3 | 34.5% | 36.3% | 41.0% |
 
-On the model's real outputs before training, 0.6.0 rejected 61% to 67% of the correct answers, and 0.8.2 rejects about 2.5%. In one 0.6.0 run the trained model learned to satisfy the verifier instead of the task: the verifier passed 77% of its answers while 73% were actually correct, and 17% of the wrong answers were accepted.
+**The training results do not show that the newer verifier gives a better model.** Averaged over the three seeds the two versions end in the same place (68.0% and 67.4% sampled). With the newer verifier two seeds ended far ahead (+27.5 and +8.0 points over the older one), and in the third the run failed to learn: its training reward fell from 0.65 to 0.38 while the older version's run reached 73.5%. Run-to-run variation in GRPO is large compared with the effect being measured, and three seeds are not enough to separate them.
 
-What this does and does not show:
+What the runs do show, because these are properties of the verifier on real model outputs and not of training luck:
 
-- Two seeds per version, one small model, one task. The direction was the same in both paired seeds (+27.5 and +8.0 points), but the size of the gap varies a lot between runs, and this is not a significance test.
-- It compares two releases of verifyEX, not verifyEX against other libraries.
-- It shows that verifier bugs of this kind change training outcomes, and that the labeled audit finds them. It does not promise a particular improvement on your model or task.
+- On the untrained model's own answers, 0.6.0 rejected 61% to 67% of the correct ones (three independent sample sets), and 0.8.2 rejected 2% to 5%.
+- In two of the three 0.6.0 runs the model largely stopped writing `\boxed{}` (0% and 11% of answers afterwards), which is the model adapting its output to what the verifier accepts rather than to the task.
+- In one 0.6.0 run the verifier passed 77% of the trained model's answers while 73% were actually correct, and accepted 17% of the wrong ones. A reward that high with that accuracy carries little signal.
+- Running the verifier on real completions and reading the disagreements found further extraction bugs (answers inside LaTeX arrays, `the answer is a * b = c`), fixed in 0.8.3. This is the use the audit is for: checking the verifier on real outputs before trusting its reward.
 
-Reproduce it with `examples/grpo_ab_test.ipynb` (set `VERSION` and `SEED`, run on a free Kaggle GPU).
+Limits: one small model, one task, three seeds, no significance test, and a comparison of two releases of verifyEX rather than verifyEX against other libraries. Reproduce it with `examples/grpo_ab_test.ipynb` (set `VERSION` and `SEED`, run on a free Kaggle GPU).
 
 ---
 
