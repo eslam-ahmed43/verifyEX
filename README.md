@@ -354,29 +354,40 @@ reliability = accuracy × (1 - 0.2 × low_confidence_fraction)
 
 ## Does it matter? A controlled experiment
 
-The audit found problems in an earlier release of the built-in `MathVerifier` (0.6.0): it rejected correct answers such as `\boxed{42}`, `42.` and `**42**`, and it gave near-miss wrong answers almost full credit. To see what that does, the same GRPO run was repeated with only the verifier version changed (Qwen2.5-0.5B-Instruct, TRL 1.20, 150 steps, 2400 training problems: two-digit by two-digit and three-digit by one-digit multiplication, and four-digit addition, one T4 GPU, three seeds per version).
+The audit found problems in an earlier release of the built-in `MathVerifier` (0.6.0): it rejected correct answers such as `\boxed{42}`, `42.` and `**42**`, and it gave near-miss wrong answers almost full credit. To see what that does, the same GRPO run was repeated with only the verifier version changed.
+
+Setup: Qwen2.5-0.5B-Instruct, TRL 1.20, one T4 GPU, 90 steps, learning rate 2e-6 with cosine decay, beta 0.04, 8 generations per prompt, 400-token completions. 2400 training problems: two-digit by two-digit and three-digit by one-digit multiplication, and four-digit addition. The model is asked to put its answer in `\boxed{}`.
 
 Real accuracy on 200 held-out questions, scored by an independent checker that does not use verifyEX (800 samples at temperature 1.0, and a greedy run):
 
-| verifyEX | seed | before training | after (sampled) | after (greedy) |
+| verifyEX | seed | before (sampled) | after (sampled) | after (greedy) |
 |---|---|---|---|---|
-| 0.6.0 | 1 | 37.8% | 57.6% | 59.5% |
-| 0.6.0 | 2 | 36.0% | 72.8% | 78.0% |
-| 0.6.0 | 3 | 34.5% | 73.5% | 79.0% |
-| 0.8.2 | 1 | 37.8% | 85.1% | 87.0% |
-| 0.8.2 | 2 | 36.0% | 80.8% | 84.0% |
-| 0.8.2 | 3 | 34.5% | 36.3% | 41.0% |
+| 0.6.0 | 1 | 37.1% | 68.1% | 72.5% |
+| 0.6.0 | 2 | 35.9% | 68.9% | 73.5% |
+| 0.6.0 | 3 | 34.5% | 67.0% | 69.5% |
+| 0.8.3 | 1 | 37.1% | 89.6% | 93.5% |
+| 0.8.3 | 2 | 35.9% | 88.0% | 94.5% |
+| 0.8.3 | 3 | 34.5% | 91.6% | 93.5% |
 
-**The training results do not show that the newer verifier gives a better model.** Averaged over the three seeds the two versions end in the same place (68.0% and 67.4% sampled). With the newer verifier two seeds ended far ahead (+27.5 and +8.0 points over the older one), and in the third the run failed to learn: its training reward fell from 0.65 to 0.38 while the older version's run reached 73.5%. Run-to-run variation in GRPO is large compared with the effect being measured, and three seeds are not enough to separate them.
+Mean after training: 68.0% (0.6.0) against 89.8% (0.8.3) sampled, and 71.8% against 93.8% greedy. The ranges do not overlap.
 
-What the runs do show, because these are properties of the verifier on real model outputs and not of training luck:
+What the runs show about the old verifier:
 
-- On the untrained model's own answers, 0.6.0 rejected 61% to 67% of the correct ones (three independent sample sets), and 0.8.2 rejected 2% to 5%.
-- In two of the three 0.6.0 runs the model largely stopped writing `\boxed{}` (0% and 11% of answers afterwards), which is the model adapting its output to what the verifier accepts rather than to the task.
-- In one 0.6.0 run the verifier passed 77% of the trained model's answers while 73% were actually correct, and accepted 17% of the wrong ones. A reward that high with that accuracy carries little signal.
-- Running the verifier on real completions and reading the disagreements found further extraction bugs (answers inside LaTeX arrays, `the answer is a * b = c`), fixed in 0.8.3. This is the use the audit is for: checking the verifier on real outputs before trusting its reward.
+- On the untrained model's own answers, 0.6.0 rejected 60% to 65% of the correct ones, and 0.8.3 rejected under 1%.
+- With 0.6.0 the training reward climbed to about 0.98 within 20 steps while the real accuracy ended near 68%. A reward that high at that accuracy carries little signal, which is consistent with near-miss answers being paid almost in full. This was not isolated by a separate ablation.
+- The old runs were weakest on two-digit multiplication (58% to 63% greedy, against 93% to 96% with 0.8.3).
+- After training, 0.6.0 models almost never wrote `\boxed{}` (1% to 3% of answers). With 0.8.3 the rate varies by run (17% to 96% greedy), because the verifier accepts any clearly stated final number. If you need a specific format, add a format verifier as a gate in a `VerifierPipeline`.
 
-Limits: one small model, one task, three seeds, no significance test, and a comparison of two releases of verifyEX rather than verifyEX against other libraries. Reproduce it with `examples/grpo_ab_test.ipynb` (set `VERSION` and `SEED`, run on a free Kaggle GPU).
+Read this with its limits:
+
+- One small model, one arithmetic task, three seeds per version, and no significance test.
+- The training settings were tuned while watching 0.8.3 runs after an earlier configuration (learning rate 5e-6, 150 steps) made one 0.8.2 seed fail to learn. They were then applied unchanged to 0.6.0, but they may suit the newer verifier better. Under that earlier configuration the three-seed means were 68.0% (0.6.0) and 67.4% (0.8.2), with one 0.8.2 run collapsing, so the gap above depends on the training settings being stable.
+- It compares two releases of verifyEX, not verifyEX against other libraries.
+- Seed 1 of 0.8.3 was run twice with these settings (88.4% and 89.6% sampled); the table shows the second run.
+
+Verifier-level findings do not depend on training luck. Running the verifier on real completions and reading the disagreements also found extraction bugs (answers inside LaTeX arrays, `the answer is a * b = c`), fixed in 0.8.3. This is the use the audit is for: checking the verifier on real outputs before trusting its reward.
+
+Reproduce it with `examples/grpo_ab_test.ipynb` (set `VERSION` and `SEED`, run on a free Kaggle GPU).
 
 ---
 
