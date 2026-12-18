@@ -395,6 +395,25 @@ Read this with its limits:
 
 Verifier-level findings do not depend on training luck. Running the verifier on real completions and reading the disagreements also found extraction bugs (answers inside LaTeX arrays, `the answer is a * b = c`), fixed in 0.8.3. This is the use the audit is for: checking the verifier on real outputs before trusting its reward.
 
+
+## Checked against Math-Verify on real model answers
+
+Greedy answers from three open models on GSM8K test (1319 problems) and MATH-500, scored by `MathVerifier` (0.8.4) and by Hugging Face Math-Verify. "Naive" is an exact match on the last `\boxed{}`. For MATH-500, verifyEX was run with `symbolic=True` (numeric-only in brackets).
+
+| Model | Data | verifyEX | Math-Verify | Naive |
+|---|---|---|---|---|
+| Qwen2.5-1.5B | GSM8K, boxed prompt | 69.1% | 68.7% | 64.6% |
+| Qwen2.5-1.5B | GSM8K, plain prompt | 72.5% | 72.2% | 67.4% |
+| Qwen2.5-1.5B | MATH-500 | 43.8% (36.6%) | 43.8% | 36.4% |
+| Qwen2.5-3B | GSM8K, boxed prompt | 83.5% | 83.3% | 81.5% |
+| Qwen2.5-3B | GSM8K, plain prompt | 84.4% | 83.9% | 78.7% |
+| Qwen2.5-3B | MATH-500 | 60.0% (49.4%) | 61.2% | 54.4% |
+| SmolLM2-1.7B | GSM8K, boxed prompt | 42.2% | 44.0% | 12.6% |
+| SmolLM2-1.7B | GSM8K, plain prompt | 46.6% | 47.4% | 13.7% |
+| SmolLM2-1.7B | MATH-500 | 23.6% (20.2%) | 23.2% | 17.2% |
+
+What this says: the two verifiers agree to within a point on most rows, and both are far above exact matching. The first run of this audit (0.8.3) found real bugs, which 0.8.4 and 0.8.5 fix: percentages, `\$` inside `$\boxed{}$`, units, `\frac12`, and false passes on non-numeric references such as `\frac{16}{27}` versus `\frac{2}{27}`. The remaining gap is on SmolLM2, where answers end in a sentence ("Final Answer: ... 7 dozens ... in 4 weeks"); 0.8.5 handles those. No audit numbers for 0.8.5 yet. One model per family, greedy decoding, no hand adjudication of every disagreement; these numbers describe agreement between verifiers, not which one is always right.
+
 Reproduce it with `examples/grpo_ab_test.ipynb` (set `VERSION` and `SEED`, run on a free Kaggle GPU).
 
 ---

@@ -57,3 +57,35 @@ def test_symbolic_backend_when_installed():
     assert verifier("q", r"\boxed{(b+2)(a+5)}", expected="(a+5)(b+2)").passed
     assert verifier("q", r"\boxed{6 + 9i}", expected="6+9i").passed
     assert not verifier("q", r"\boxed{4\sqrt{3}}", expected=r"16 \sqrt{3}").passed
+
+
+SECOND_ROUND_PASS = [
+    ("7", "so 84 eggs / 12 eggs/dozen = 7 dozens of eggs.\n\nFinal Answer: Claire will eat 7 dozens of eggs in 4 weeks."),
+    ("50", "Total distance = 30 + 20 = 50 miles.\n\nFinal Answer: Rosie can run 50 miles in 7 hours."),
+    ("92", "So, she will need 72 + 20 = 92 books to complete her task.\n\nTherefore, Wendy will need to carry 92 books to complete her task."),
+    ("215", "3.5833 hours * 60 minutes/hour = 214.998 minutes\n\nFinal Answer: Max will take approximately 215 minutes to watch the two movies."),
+    ("80", r"So, the original length of the dress was $\boxed{80cm}$ ."),
+    ("2", "Final Answer: It will take John 2 weeks to save $80."),
+]
+
+
+@pytest.mark.parametrize("expected,completion", SECOND_ROUND_PASS)
+def test_second_round_real_answers_pass(expected, completion):
+    result = MathVerifier()("q", completion, expected=expected)
+    assert result.passed, (result.diagnosis.mismatch_type, result.diagnosis.got)
+
+
+def test_final_answer_expression_is_not_first_operand():
+    assert not MathVerifier()("q", "The final answer is 6 * 7 = 43", expected="6").passed
+
+
+def test_text_reference_is_routed_to_symbolic_not_parse_error():
+    result = MathVerifier()("q", r"\boxed{Evelyn}", expected=r"\text{Evelyn}")
+    assert result.diagnosis.mismatch_type == "unsupported_reference"
+
+
+def test_symbolic_text_and_choice_answers():
+    pytest.importorskip("math_verify")
+    verifier = MathVerifier(symbolic=True)
+    assert verifier("q", r"the answer is \boxed{east}", expected=r"\text{east}").passed
+    assert verifier("q", r"\boxed{\text{C}}", expected=r"\text{(C)}").passed

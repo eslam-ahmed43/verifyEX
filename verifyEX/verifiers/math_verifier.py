@@ -9,7 +9,7 @@ from ..core.types import Diagnosis, VerifyResult
 MAX_PARTIAL_SCORE = 0.99
 _NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
 _TOKEN = r"(?:" + _NUM + r"\s*/\s*" + _NUM + r"|\\frac\{" + _NUM + r"\}\{" + _NUM + r"\}|" + _NUM + r")"
-_UNITS = r"(?:\s+(?!(?:in|the|of|is|and|to|for|so|that|which|by|with|on|at|as|or)\b)[A-Za-z]{2,}(?:[ /.'\-][A-Za-z]+){0,2})?"
+_UNITS = r"(?:\s*(?:cm|mm|km|kg|mg|ml|lbs|oz|ft|mph|hrs?|mins?|secs?)\b|\s+(?!(?:in|the|of|is|and|to|for|so|that|which|by|with|on|at|as|or)\b)[A-Za-z]{2,}(?:[ /.'\-][A-Za-z]+){0,2})?"
 _START = r"(?<![\w{^_.\\/+\-*])"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _LATEX_JOIN = re.compile(r"\\[,!;:]")
@@ -32,6 +32,8 @@ _LINE_END = re.compile(
 _ANSWER_TAG = re.compile(r"<answer>(.*?)</answer>", re.IGNORECASE | re.DOTALL)
 _HASHES = re.compile(r"####[ \t]*([^\n]*)")
 _ANSWER_IS = re.compile(r"answer\s*(?:is\s*)?[:=]?[ \t]*([^\n]*)", re.IGNORECASE)
+_CONCLUDING = re.compile(r"(?:therefore|thus|so|hence|in conclusion)\b", re.IGNORECASE)
+_EXPR_IN_LINE = re.compile(r"\d\s*[*/\u00d7+=^]\s*[\d(]|\d\s+-\s+\d")
 _LEADING = re.compile(r"\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
 _EQUALS = re.compile(r"=\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
 _SYMBOLIC = re.compile(r"[\\^_]|\d[A-Za-z]\b|\b[A-Za-z]\s*[-+*/=(]|[-+*/=]\s*[A-Za-z]\b|\(.*,.*\)")
@@ -109,15 +111,29 @@ def _extract(text: str) -> _Extracted | None:
     if hashes:
         content = hashes[-1].strip()
         return _Extracted(content, _parse_pure(content), True)
-    for content in reversed(_ANSWER_IS.findall(text)):
+    for marker in reversed(list(_ANSWER_IS.finditer(text))):
+        content = marker.group(1)
+        explicit = text[max(0, marker.start() - 6) : marker.start()].lower() == "final "
         value = _parse_pure(content)
         if value is None:
             lead = _LEADING.match(content)
             if lead is not None:
                 value = _parse_pure(lead.group(1))
                 content = lead.group(1)
+        if value is None and explicit and not _EXPR_IN_LINE.search(content):
+            first = re.search(_START + r"(" + _TOKEN + r")", content)
+            if first is not None:
+                value = _parse_pure(first.group(1))
+                content = first.group(1)
         if value is not None:
             return _Extracted(content.strip(), value)
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and _CONCLUDING.match(lines[-1]) and not _EXPR_IN_LINE.search(lines[-1]):
+        numbers = re.findall(_START + r"(" + _TOKEN + r")", lines[-1])
+        if len(numbers) == 1:
+            value = _parse_pure(numbers[0])
+            if value is not None:
+                return _Extracted(numbers[0], value)
     for pattern in (_LINE_END, _EQUALS):
         matches = list(pattern.finditer(text))
         if matches:
@@ -133,6 +149,10 @@ def _extract_reference(text: str) -> tuple[_Extracted | None, bool]:
     value = _parse_pure(cleaned)
     if value is not None:
         return _Extracted(cleaned, value), False
+    if re.search(r"\\(?:begin|sqrt|pi|infty|cup|le|ge|in)\b", text) and _last_boxed(text) is None:
+        return None, True
+    if "\\" in text and not re.search(r"\d", cleaned):
+        return None, True
     marked = _last_boxed(text) is not None or _ANSWER_TAG.search(cleaned) or _HASHES.search(cleaned)
     if not marked and _SYMBOLIC.search(cleaned):
         return None, True
@@ -193,6 +213,8 @@ class MathVerifier(BaseVerifier):
             reference, unsupported = _extract_reference(str(expected))
         else:
             reference, unsupported = _extract(prompt), False
+        if self.symbolic and expected is not None and (unsupported or reference is None):
+            return self._verify_symbolic(completion, expected)
         if unsupported:
             if self.symbolic:
                 return self._verify_symbolic(completion, expected)
