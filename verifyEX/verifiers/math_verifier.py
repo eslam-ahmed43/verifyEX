@@ -1,54 +1,152 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 
 from ..core.base import BaseVerifier
 from ..core.types import Diagnosis, VerifyResult
 
 MAX_PARTIAL_SCORE = 0.99
-_NUMBER = r"([-+]?\d*\.?\d+)"
-_TRAILING = r"[\s.!*$)\]}]*$"
+_NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
+_TOKEN = r"(?:" + _NUM + r"\s*/\s*" + _NUM + r"|\\frac\{" + _NUM + r"\}\{" + _NUM + r"\}|" + _NUM + r")"
+_UNITS = r"(?:\s+(?!(?:in|the|of|is|and|to|for|so|that|which|by|with|on|at|as|or)\b)[A-Za-z]{2,}(?:[ /.'\-][A-Za-z]+){0,2})?"
+_START = r"(?<![\w{^_.\\/+\-*])"
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _LATEX_JOIN = re.compile(r"\\[,!;:]")
 _LATEX_NOISE = re.compile(
     r"\\\\|\\[()\[\]]|\\(?:begin|end)\{[^}]*\}(?:\{[^}]*\})?|\\hline|\\ |\$+|&"
 )
+_TEXT_CMD = re.compile(r"\\(?:text|textbf|textit|mathrm|mbox|mathbf)\s*\{[^{}]*\}")
+_DEGREE = re.compile(r"\^\s*\{?\\circ\}?|\u00b0")
+_FRAC_SHORT = re.compile(r"\\frac\s*(\d)\s*(\d)")
 _NOT_AN_EXPRESSION = r"(?!\s*(?:[-+*/^=\u00d7\u00f7]|\\times|\\cdot|\\div)\s*[\d(.\\]|\.?\d|\)\s*\d)"
-_PATTERNS = [
-    re.compile(r"\\boxed\{\s*" + _NUMBER + r"\s*\}"),
-    re.compile(r"<answer>\s*" + _NUMBER + r"[\s.]*</answer>", re.IGNORECASE),
-    re.compile(r"####\s*" + _NUMBER),
-    re.compile(r"answer\s*(?:is\s*)?[:=]?\s*" + _NUMBER + _NOT_AN_EXPRESSION, re.IGNORECASE),
-    re.compile(_NUMBER + _TRAILING, re.MULTILINE),
-    re.compile(r"=\s*" + _NUMBER + _NOT_AN_EXPRESSION),
-]
+_PURE = re.compile(
+    r"(?:[A-Za-z]\w*\s*=\s*|\\approx\s*)?"
+    r"(?:(?P<frac>-?)\\frac\{(?P<a>" + _NUM + r")\}\{(?P<b>" + _NUM + r")\}"
+    r"|(?P<c>" + _NUM + r")\s*/\s*(?P<d>" + _NUM + r")"
+    r"|(?P<n>" + _NUM + r"))\s*%?" + _UNITS + r"[\s.!]*"
+)
+_LINE_END = re.compile(
+    _START + r"(" + _TOKEN + r")\s*%?" + _UNITS + r"[\s.!*)\]}:]*$", re.MULTILINE
+)
+_ANSWER_TAG = re.compile(r"<answer>(.*?)</answer>", re.IGNORECASE | re.DOTALL)
+_HASHES = re.compile(r"####[ \t]*([^\n]*)")
+_ANSWER_IS = re.compile(r"answer\s*(?:is\s*)?[:=]?[ \t]*([^\n]*)", re.IGNORECASE)
+_LEADING = re.compile(r"\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
+_EQUALS = re.compile(r"=\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
+_SYMBOLIC = re.compile(r"[\\^_]|\d[A-Za-z]\b|\b[A-Za-z]\s*[-+*/=(]|[-+*/=]\s*[A-Za-z]\b|\(.*,.*\)")
 
 
-def _normalize(text: str) -> str:
+def _clean(text: str) -> str:
     text = _LATEX_JOIN.sub("", text)
-    return _LATEX_NOISE.sub(" ", text)
+    text = text.replace("\\left", "").replace("\\right", "")
+    text = text.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
+    text = _TEXT_CMD.sub(" ", text)
+    text = _DEGREE.sub("", text)
+    text = text.replace("\\%", "%").replace("\\$", "").replace("**", "")
+    text = _LATEX_NOISE.sub(" ", text)
+    text = _FRAC_SHORT.sub(r"\\frac{\1}{\2}", text)
+    return _THOUSANDS.sub("", text)
 
 
-def _extract_number(text: str) -> str | None:
-    text = _THOUSANDS.sub("", _normalize(text))
-    for pattern in _PATTERNS:
-        matches = list(pattern.finditer(text))
-        if matches:
-            return matches[-1].group(1).strip()
+def _last_boxed(text: str) -> str | None:
+    index = text.rfind("\\boxed")
+    if index < 0:
+        return None
+    brace = text.find("{", index)
+    if brace < 0:
+        return None
+    depth = 0
+    for position in range(brace, len(text)):
+        if text[position] == "{":
+            depth += 1
+        elif text[position] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[brace + 1 : position]
     return None
 
 
-def _to_decimal(value: str) -> Decimal | None:
-    try:
-        return Decimal(value)
-    except InvalidOperation:
+def _parse_pure(text: str) -> Fraction | None:
+    match = _PURE.fullmatch(text.strip())
+    if match is None:
         return None
+    try:
+        if match.group("n") is not None:
+            return Fraction(match.group("n"))
+        if match.group("a") is not None:
+            value = Fraction(match.group("a")) / Fraction(match.group("b"))
+            return -value if match.group("frac") else value
+        return Fraction(match.group("c")) / Fraction(match.group("d"))
+    except (ValueError, ZeroDivisionError):
+        return None
+
+
+def _parse_token(token: str) -> Fraction | None:
+    return _parse_pure(token)
+
+
+class _Extracted:
+    __slots__ = ("raw", "value", "non_numeric")
+
+    def __init__(self, raw: str | None, value: Fraction | None, non_numeric: bool = False) -> None:
+        self.raw = raw
+        self.value = value
+        self.non_numeric = non_numeric
+
+
+def _extract(text: str) -> _Extracted | None:
+    boxed = _last_boxed(text)
+    if boxed is not None:
+        content = _clean(boxed).strip()
+        return _Extracted(content, _parse_pure(content), True)
+    text = _clean(text)
+    tags = _ANSWER_TAG.findall(text)
+    if tags:
+        content = re.sub(r"^#{2,}\s*", "", tags[-1].strip())
+        return _Extracted(content, _parse_pure(content), True)
+    hashes = _HASHES.findall(text)
+    if hashes:
+        content = hashes[-1].strip()
+        return _Extracted(content, _parse_pure(content), True)
+    for content in reversed(_ANSWER_IS.findall(text)):
+        value = _parse_pure(content)
+        if value is None:
+            lead = _LEADING.match(content)
+            if lead is not None:
+                value = _parse_pure(lead.group(1))
+                content = lead.group(1)
+        if value is not None:
+            return _Extracted(content.strip(), value)
+    for pattern in (_LINE_END, _EQUALS):
+        matches = list(pattern.finditer(text))
+        if matches:
+            token = matches[-1].group(1).strip()
+            value = _parse_token(token)
+            if value is not None:
+                return _Extracted(token, value)
+    return None
+
+
+def _extract_reference(text: str) -> tuple[_Extracted | None, bool]:
+    cleaned = _clean(text).strip()
+    value = _parse_pure(cleaned)
+    if value is not None:
+        return _Extracted(cleaned, value), False
+    marked = _last_boxed(text) is not None or _ANSWER_TAG.search(cleaned) or _HASHES.search(cleaned)
+    if not marked and _SYMBOLIC.search(cleaned):
+        return None, True
+    found = _extract(text)
+    if found is not None and found.value is not None:
+        return found, False
+    if found is not None and found.non_numeric:
+        return found, True
+    return None, False
 
 
 class MathVerifier(BaseVerifier):
     id = "math_verifier"
-    version = "0.2.0"
+    version = "0.3.0"
     threshold = 1.0
 
     def __init__(
@@ -56,27 +154,62 @@ class MathVerifier(BaseVerifier):
         rel_tol: float = 1e-9,
         abs_tol: float = 0.0,
         partial_credit: bool = False,
+        symbolic: bool = False,
     ) -> None:
         if rel_tol < 0 or abs_tol < 0:
             raise ValueError("tolerances must not be negative")
         self.partial_credit = partial_credit
-        self.rel_tol = Decimal(str(rel_tol))
-        self.abs_tol = Decimal(str(abs_tol))
+        self.symbolic = symbolic
+        self.rel_tol = Fraction(str(rel_tol))
+        self.abs_tol = Fraction(str(abs_tol))
 
-    def _equal(self, expected: Decimal, got: Decimal) -> bool:
+    def _equal(self, expected: Fraction, got: Fraction) -> bool:
         if expected == got:
             return True
         allowed = max(self.rel_tol * max(abs(expected), abs(got)), self.abs_tol)
         return abs(expected - got) <= allowed
 
+    def _verify_symbolic(self, completion: str, expected) -> VerifyResult:
+        try:
+            from math_verify import parse, verify
+        except ImportError as exc:
+            raise ImportError(
+                "symbolic=True needs the optional extra: pip install 'verifyEX[math]'"
+            ) from exc
+        text = str(expected).strip()
+        gold = parse(text if "$" in text else f"${text}$")
+        answer = parse(completion)
+        if verify(gold, answer):
+            return VerifyResult.ok(score=1.0, reason="symbolically equivalent")
+        return VerifyResult.fail(
+            reason="symbolic mismatch",
+            expected=text,
+            got=str(answer[-1]) if answer else None,
+            mismatch_type="wrong_answer",
+        )
+
     def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         if expected is not None:
-            expected_raw = _extract_number(str(expected))
+            reference, unsupported = _extract_reference(str(expected))
         else:
-            expected_raw = _extract_number(prompt)
-        got_raw = _extract_number(completion)
+            reference, unsupported = _extract(prompt), False
+        if unsupported:
+            if self.symbolic:
+                return self._verify_symbolic(completion, expected)
+            return VerifyResult(
+                score=0.0,
+                passed=False,
+                diagnosis=Diagnosis(
+                    summary="reference answer is not a plain number; MathVerifier only checks numbers",
+                    expected=str(expected)[:80],
+                    mismatch_type="unsupported_reference",
+                    evidence=["use MathVerifier(symbolic=True) with verifyEX[math] for expressions"],
+                    confidence=0.9,
+                ),
+            )
+        found = _extract(completion)
 
-        if expected_raw is None:
+        if reference is None or reference.value is None:
             return VerifyResult(
                 score=0.0,
                 passed=False,
@@ -87,8 +220,9 @@ class MathVerifier(BaseVerifier):
                     confidence=0.9,
                 ),
             )
+        expected_raw = reference.raw
 
-        if got_raw is None:
+        if found is None:
             return VerifyResult(
                 score=0.0,
                 passed=False,
@@ -101,23 +235,29 @@ class MathVerifier(BaseVerifier):
                     confidence=0.95,
                 ),
             )
-
-        expected = _to_decimal(expected_raw)
-        got = _to_decimal(got_raw)
-        if expected is None or got is None:
-            return VerifyResult.fail(
-                reason="answer mismatch",
-                expected=expected_raw,
-                got=got_raw,
-                mismatch_type="wrong_answer",
+        if found.value is None:
+            return VerifyResult(
+                score=0.0,
+                passed=False,
+                diagnosis=Diagnosis(
+                    summary="final answer is not a plain number",
+                    expected=expected_raw,
+                    got=(found.raw or "")[:80],
+                    mismatch_type="no_answer",
+                    evidence=["the marked final answer could not be read as a number"],
+                    confidence=0.9,
+                ),
             )
 
-        if self._equal(expected, got):
+        expected_value, got = reference.value, found.value
+        got_raw = found.raw
+
+        if self._equal(expected_value, got):
             return VerifyResult.ok(score=1.0, reason=f"correct: {got_raw}")
 
-        rel_error = float(abs(expected - got) / (abs(expected) + Decimal("1e-9")))
+        rel_error = float(abs(expected_value - got) / (abs(expected_value) + Fraction(1, 10**9)))
         partial = min(max(0.0, 1.0 - rel_error), MAX_PARTIAL_SCORE) if self.partial_credit else 0.0
-        mtype = "off_by_one" if abs(expected - got) == 1 else "wrong_value"
+        mtype = "off_by_one" if abs(expected_value - got) == 1 else "wrong_value"
         return VerifyResult(
             score=round(partial, 4),
             passed=False,

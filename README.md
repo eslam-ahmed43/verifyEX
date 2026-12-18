@@ -69,6 +69,14 @@ v = MathVerifier()
 v("What is 15 + 27?", "The answer is 42", expected="42").passed   # True
 ```
 
+`MathVerifier` checks numbers: integers, decimals, fractions (`1/2`, `\frac{1}{2}`), percentages (`60\%` counts as 60), currency, units and `\boxed{...}`. If the reference answer is not a plain number (`\sqrt{3}`, a tuple, an expression), it fails with `mismatch_type="unsupported_reference"` instead of guessing. For those, install the optional extra and opt in:
+
+```python
+# pip install "verifyEX[math]"
+v = MathVerifier(symbolic=True)
+v("q", r"\boxed{(b+2)(a+5)}", expected="(a+5)(b+2)").passed   # True
+```
+
 `expected` is the reference answer for `MathVerifier`, a list of `(call, output)` test cases for `CodeVerifier`, and the `{expected}` placeholder for `LLMJudgeVerifier`. Format verifiers (`RegexVerifier`, `JSONVerifier`, `TagFormatVerifier`) ignore it, so one pipeline can mix them. A verifier you write yourself receives it if `verify` accepts an `expected` argument.
 
 ### Use as a training reward

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "verifyEX"
-version = "0.8.3"
+version = "0.8.4"
 description = "Composable, auditable, portable verifiers for LLM training and evaluation"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -21,6 +21,7 @@ dependencies = []
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-cov"]
 audit = ["numpy>=1.26"]
+math = ["math-verify[antlr4_13_2]>=0.7"]
 
 [project.scripts]
 verifyex = "verifyEX.cli:main"
