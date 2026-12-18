@@ -89,3 +89,26 @@ def test_symbolic_text_and_choice_answers():
     verifier = MathVerifier(symbolic=True)
     assert verifier("q", r"the answer is \boxed{east}", expected=r"\text{east}").passed
     assert verifier("q", r"\boxed{\text{C}}", expected=r"\text{(C)}").passed
+
+
+THIRD_ROUND_PASS = [
+    ("595", "In total, there were 175 diamonds + 140 rubies + 280 emeralds = 595 gems in the chest."),
+    ("4000", "Therefore, John can harvest 1000 pineapples * 4 periods = 4000 pineapples in a year."),
+    ("100", "so her farm produces 10 acres * 10 barrels/acre = 100 barrels of wine per year."),
+    ("4", "So, it will take Adam 0.335 * 12 months = 4 months to be tall enough to ride."),
+]
+THIRD_ROUND_FAIL = [
+    ("0", r"\[ 2(4) - 7 = 8 - 7 = 1 \neq 0, \] and so on \[ 13 \neq 0 \]"),
+    ("2", "we get the condition\n\\[ a > 2 \\]"),
+    ("5", "so the value satisfies x < 5"),
+]
+
+
+@pytest.mark.parametrize("expected,completion", THIRD_ROUND_PASS)
+def test_third_round_real_answers_pass(expected, completion):
+    assert MathVerifier()("q", completion, expected=expected).passed
+
+
+@pytest.mark.parametrize("expected,completion", THIRD_ROUND_FAIL)
+def test_relations_are_not_answers(expected, completion):
+    assert not MathVerifier()("q", completion, expected=expected).passed

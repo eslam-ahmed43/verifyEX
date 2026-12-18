@@ -32,6 +32,8 @@ _LINE_END = re.compile(
 _ANSWER_TAG = re.compile(r"<answer>(.*?)</answer>", re.IGNORECASE | re.DOTALL)
 _HASHES = re.compile(r"####[ \t]*([^\n]*)")
 _ANSWER_IS = re.compile(r"answer\s*(?:is\s*)?[:=]?[ \t]*([^\n]*)", re.IGNORECASE)
+_RELATION = re.compile(r"(?:<|>|\\neq?|\\[lg]eq?|\\[lg]t|\\equiv|\u2260|\u2264|\u2265)\s*$")
+_LAST_EQUALS = re.compile(r"=\s*(" + _TOKEN + r")\s*%?(?=[^\d=]*$)")
 _CONCLUDING = re.compile(r"(?:therefore|thus|so|hence|in conclusion)\b", re.IGNORECASE)
 _EXPR_IN_LINE = re.compile(r"\d\s*[*/\u00d7+=^]\s*[\d(]|\d\s+-\s+\d")
 _LEADING = re.compile(r"\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
@@ -129,18 +131,27 @@ def _extract(text: str) -> _Extracted | None:
             return _Extracted(content.strip(), value)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if lines and _CONCLUDING.match(lines[-1]) and not _EXPR_IN_LINE.search(lines[-1]):
-        numbers = re.findall(_START + r"(" + _TOKEN + r")", lines[-1])
-        if len(numbers) == 1:
+        found_numbers = list(re.finditer(_START + r"(" + _TOKEN + r")", lines[-1]))
+        if len(found_numbers) == 1 and not _RELATION.search(lines[-1][: found_numbers[0].start()]):
+            numbers = [found_numbers[0].group(1)]
             value = _parse_pure(numbers[0])
             if value is not None:
                 return _Extracted(numbers[0], value)
+    if lines:
+        last_equals = list(_LAST_EQUALS.finditer(lines[-1]))
+        if last_equals and not _RELATION.search(lines[-1][: last_equals[-1].start()]):
+            value = _parse_token(last_equals[-1].group(1))
+            if value is not None:
+                return _Extracted(last_equals[-1].group(1).strip(), value)
     for pattern in (_LINE_END, _EQUALS):
-        matches = list(pattern.finditer(text))
-        if matches:
-            token = matches[-1].group(1).strip()
+        for match in reversed(list(pattern.finditer(text))):
+            if _RELATION.search(text[max(0, match.start() - 14) : match.start()]):
+                continue
+            token = match.group(1).strip()
             value = _parse_token(token)
             if value is not None:
                 return _Extracted(token, value)
+            break
     return None
 
 
