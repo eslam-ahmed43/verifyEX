@@ -418,23 +418,25 @@ Limits: one model per family, greedy decoding, only the disagreements were read,
 
 ## The same test on real GSM8K problems
 
-The arithmetic experiment above used generated problems. This one uses real grade-school word problems (GSM8K) and a bigger model: Qwen2.5-1.5B-Instruct with LoRA (r=32), 200 GRPO steps (8 problems x 8 samples per step), learning rate 1e-5. Only the verifyEX version that produces the reward changes (0.6.0 versus 0.8.6). Every score below comes from Hugging Face Math-Verify, a different checker, on 500 GSM8K test problems the model never trained on.
+The arithmetic experiment above used generated problems. This one uses real grade-school word problems (GSM8K) and a bigger model: Qwen2.5-1.5B-Instruct with LoRA (r=32), 200 GRPO steps (8 problems x 8 samples per step), learning rate 1e-5. Only the reward changes: verifyEX 0.6.0, verifyEX 0.8.6, or Math-Verify itself. Every score below comes from Hugging Face Math-Verify (independent of the verifyEX arms, not of the third) on 500 GSM8K test problems the model never trained on.
 
-| Seed | 0.6.0 reward: greedy accuracy before to after | 0.8.6 reward: greedy accuracy before to after |
-|---|---|---|
-| 1 | 69.4% to 58.8% | 69.4% to 73.0% |
-| 2 | 69.4% to 61.4% | 69.4% to 74.0% |
-| 3 | 69.4% to 56.0% | 69.4% to 72.6% |
-| mean | 69.4% to 58.7% | 69.4% to 73.2% |
+| Seed | verifyEX 0.6.0 as reward | verifyEX 0.8.6 as reward | Math-Verify as reward |
+|---|---|---|---|
+| 1 | 69.4% to 58.8% | 69.4% to 73.0% | 69.4% to 73.8% |
+| 2 | 69.4% to 61.4% | 69.4% to 74.0% | 69.4% to 73.6% |
+| 3 | 69.4% to 56.0% | 69.4% to 72.6% | 69.4% to 71.8% |
+| mean | 69.4% to 58.7% | 69.4% to 73.2% | 69.4% to 73.1% |
 
-Sampled at temperature 1 (the policy GRPO actually trains), the means go from 36.3% to 37.5% with the 0.6.0 reward and from 36.3% to 54.9% with the 0.8.6 reward.
+(greedy accuracy before to after, scored by Math-Verify.) Sampled at temperature 1 (the policy GRPO actually trains), the means go from 36.3% to 37.5% with the 0.6.0 reward, to 54.9% with the 0.8.6 reward, and to 52.0% with Math-Verify as the reward. Using verifyEX 0.8.6 as the second judge on the Math-Verify run gives the same accuracies within half a point (73.8%, 73.6%, 72.2%).
+
+Training with verifyEX 0.8.6 as the reward and training with Math-Verify as the reward ended in the same place: 73.2% versus 73.1% greedy, a gap far below the seed-to-seed spread. Note that the Math-Verify arm is scored by the checker that gave its reward, which is why the second judge is reported.
 
 What happened, from the logs:
 - Before any training, the 0.6.0 verifier gave a failing grade to 92% of the answers Math-Verify marks correct, because it did not read `\boxed{}`. The 0.8.6 verifier failed none of them.
 - With the 0.6.0 reward, the training reward rose from about 0.60 to about 0.80 in every seed while real greedy accuracy fell by 8 to 13 points. The model stopped writing `\boxed{}` (92% of answers before, 0.4% to 2% after), which is what that verifier could not read.
 - With the 0.8.6 reward the boxed rate stayed high (92% to 97%), and accuracy improved in all three seeds.
 
-Limits, stated plainly: one model, one task, three seeds per arm, and a 500-problem test set (about 2 points of sampling noise on a single number). The gain from training with 0.8.6 alone (+3.8 points greedy) is small next to that noise per run, although it has the same sign in all three seeds. 0.6.0 is an old release of this same library, so this shows that a verifier's mistakes change what a model learns, not that verifyEX beats other verifiers; the Math-Verify table above is the comparison between verifiers. Math-Verify is also imperfect, and it scores both arms the same way.
+Limits, stated plainly: one model, one task, three seeds per arm, and a 500-problem test set (about 2 points of sampling noise on a single number). The gain from training with 0.8.6 alone (+3.8 points greedy) is small next to that noise per run, although it has the same sign in all three seeds. 0.6.0 is an old release of this same library, so the 0.6.0 arm shows that a verifier's mistakes change what a model learns. Against Math-Verify as the reward, verifyEX 0.8.6 matched it and did not beat it. Math-Verify is also imperfect, and it scores both arms the same way.
 
 ## License
 
