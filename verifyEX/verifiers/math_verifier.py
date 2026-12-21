@@ -31,9 +31,12 @@ _LINE_END = re.compile(
 )
 _ANSWER_TAG = re.compile(r"<answer>(.*?)</answer>", re.IGNORECASE | re.DOTALL)
 _HASHES = re.compile(r"####[ \t]*([^\n]*)")
-_ANSWER_IS = re.compile(r"answer\s*(?:is\s*)?[:=]?[ \t]*([^\n]*)", re.IGNORECASE)
+_ANSWER_IS = re.compile(r"answer\s*(?:is\s*)?[:=]?[ \t]*((?:(?!answer\b)[^\n])*)", re.IGNORECASE)
 _RELATION = re.compile(r"(?:<|>|\\neq?|\\[lg]eq?|\\[lg]t|\\equiv|\u2260|\u2264|\u2265)\s*$")
 _LAST_EQUALS = re.compile(r"=\s*(" + _TOKEN + r")\s*%?(?=[^\d=]*$)")
+_NEGATION = re.compile(r"(?:\bnot|n't|\bno|\bnever)\s+(?:about\s+|equal\s+to\s+|equal\s+|exactly\s+)?$", re.IGNORECASE)
+_AMBIGUOUS_AFTER = re.compile(r"\s*(?:(?:or|and|vs\.?|versus|,|/|;)\s*[-+]?\d|\?)|\s+[-+]?\d")
+_ALTERNATIVE = re.compile(r"\d\s*(?:,|\bor|\bvs\.?|\bversus|/)\s*$", re.IGNORECASE)
 _CONCLUDING = re.compile(r"(?:therefore|thus|so|hence|in conclusion)\b", re.IGNORECASE)
 _EXPR_IN_LINE = re.compile(r"\d\s*[*/\u00d7+=^]\s*[\d(]|\d\s+-\s+\d")
 _LEADING = re.compile(r"\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
@@ -120,11 +123,15 @@ def _extract(text: str) -> _Extracted | None:
         if value is None:
             lead = _LEADING.match(content)
             if lead is not None:
+                if _AMBIGUOUS_AFTER.match(content, lead.end(1)):
+                    return _Extracted(content.strip(), None, True)
                 value = _parse_pure(lead.group(1))
                 content = lead.group(1)
         if value is None and explicit and not _EXPR_IN_LINE.search(content):
             first = re.search(_START + r"(" + _TOKEN + r")", content)
             if first is not None:
+                if _AMBIGUOUS_AFTER.match(content, first.end(1)):
+                    return _Extracted(content.strip(), None, True)
                 value = _parse_pure(first.group(1))
                 content = first.group(1)
         if value is not None:
@@ -132,7 +139,7 @@ def _extract(text: str) -> _Extracted | None:
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if lines and _CONCLUDING.match(lines[-1]) and not _EXPR_IN_LINE.search(lines[-1]):
         found_numbers = list(re.finditer(_START + r"(" + _TOKEN + r")", lines[-1]))
-        if len(found_numbers) == 1 and not _RELATION.search(lines[-1][: found_numbers[0].start()]):
+        if len(found_numbers) == 1 and not _RELATION.search(lines[-1][: found_numbers[0].start()]) and not _NEGATION.search(lines[-1][max(0, found_numbers[0].start() - 14) : found_numbers[0].start()]):
             numbers = [found_numbers[0].group(1)]
             value = _parse_pure(numbers[0])
             if value is not None:
@@ -145,8 +152,11 @@ def _extract(text: str) -> _Extracted | None:
                 return _Extracted(last_equals[-1].group(1).strip(), value)
     for pattern in (_LINE_END, _EQUALS):
         for match in reversed(list(pattern.finditer(text))):
-            if _RELATION.search(text[max(0, match.start() - 14) : match.start()]):
+            before = text[max(0, match.start() - 14) : match.start()]
+            if _RELATION.search(before) or _NEGATION.search(before):
                 continue
+            if _ALTERNATIVE.search(before):
+                return _Extracted(match.group(1).strip(), None, True)
             token = match.group(1).strip()
             value = _parse_token(token)
             if value is not None:

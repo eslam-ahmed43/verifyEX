@@ -1,6 +1,7 @@
 from __future__ import annotations
+import asyncio
 from dataclasses import dataclass
-from ..core.base import BaseVerifier, accepts_expected
+from ..core.base import BaseVerifier, accepts_expected, acall_any
 from ..core.types import VerifyResult, Diagnosis
 
 
@@ -34,18 +35,7 @@ class VerifierPipeline:
             vid = step.verifier.id
 
             if step.gate and not result.passed:
-                return VerifyResult(
-                    score=0.0,
-                    passed=False,
-                    diagnosis=Diagnosis(
-                        summary=f"gate '{vid}' failed — pipeline stopped",
-                        expected=None,
-                        got=None,
-                        mismatch_type="gate_failure",
-                        evidence=[f"gate: {result.diagnosis.summary}"] + evidence,
-                        confidence=result.diagnosis.confidence,
-                    ),
-                )
+                return self._gate_failure(vid, result, evidence)
 
             if not step.gate:
                 weighted_score += result.score * (step.weight / self._total_weight)
@@ -54,10 +44,26 @@ class VerifierPipeline:
                 f"[{vid}] score={result.score:.3f} — {result.diagnosis.summary}"
             )
 
+        return self._finish(weighted_score, evidence)
+
+    def _gate_failure(self, vid, result, evidence) -> VerifyResult:
+        return VerifyResult(
+            score=0.0,
+            passed=False,
+            diagnosis=Diagnosis(
+                summary=f"gate '{vid}' failed — pipeline stopped",
+                expected=None,
+                got=None,
+                mismatch_type="gate_failure",
+                evidence=[f"gate: {result.diagnosis.summary}"] + evidence,
+                confidence=result.diagnosis.confidence,
+            ),
+        )
+
+    def _finish(self, weighted_score, evidence) -> VerifyResult:
         final_score = round(weighted_score, 4)
         threshold = min(s.verifier.threshold for s in self._steps if not s.gate)
         passed = final_score >= threshold
-
         return VerifyResult(
             score=final_score,
             passed=passed,
@@ -68,6 +74,39 @@ class VerifierPipeline:
                 confidence=1.0,
             ),
         )
+
+    async def acall(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        evidence: list[str] = []
+        weighted_score = 0.0
+        pending: list[WeightedVerifier] = []
+
+        async def flush() -> None:
+            nonlocal weighted_score
+            if not pending:
+                return
+            results = await asyncio.gather(
+                *(acall_any(s.verifier, prompt, completion, expected) for s in pending)
+            )
+            for step, result in zip(pending, results):
+                weighted_score += result.score * (step.weight / self._total_weight)
+                evidence.append(
+                    f"[{step.verifier.id}] score={result.score:.3f} — {result.diagnosis.summary}"
+                )
+            pending.clear()
+
+        for step in self._steps:
+            if not step.gate:
+                pending.append(step)
+                continue
+            await flush()
+            result = await acall_any(step.verifier, prompt, completion, expected)
+            if not result.passed:
+                return self._gate_failure(step.verifier.id, result, evidence)
+            evidence.append(
+                f"[{step.verifier.id}] score={result.score:.3f} — {result.diagnosis.summary}"
+            )
+        await flush()
+        return self._finish(weighted_score, evidence)
 
     @property
     def id(self) -> str:

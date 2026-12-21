@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import asyncio
+import inspect
+
 import json
 import math
 import re
@@ -110,13 +113,50 @@ class LLMJudgeVerifier(BaseVerifier):
             },
         )
 
-    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+    def _check_judge(self) -> None:
         if self.judge is None:
             raise RuntimeError(
                 "LLMJudgeVerifier has no judge; pass judge=callable(prompt_text) -> reply_text"
             )
 
+    def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        self._check_judge()
         judge_prompt = self._build_prompt(prompt, completion, expected)
+        outcomes: list = []
+        is_async = inspect.iscoroutinefunction(self.judge)
+        if is_async:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError(
+                    "the judge is async and an event loop is already running; "
+                    "use 'await verifier.acall(...)' instead"
+                )
+        for _ in range(self.samples):
+            try:
+                outcomes.append(("ok", asyncio.run(self.judge(judge_prompt)) if is_async else self.judge(judge_prompt)))
+            except Exception as exc:
+                outcomes.append(("err", exc))
+        return self._aggregate(outcomes)
+
+    async def averify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        self._check_judge()
+        judge_prompt = self._build_prompt(prompt, completion, expected)
+
+        async def one():
+            try:
+                if inspect.iscoroutinefunction(self.judge):
+                    return ("ok", await self.judge(judge_prompt))
+                return ("ok", await asyncio.to_thread(self.judge, judge_prompt))
+            except Exception as exc:
+                return ("err", exc)
+
+        outcomes = await asyncio.gather(*(one() for _ in range(self.samples)))
+        return self._aggregate(list(outcomes))
+
+    def _aggregate(self, outcomes: list) -> VerifyResult:
         span = self.max_score - self.min_score
 
         scores: list[float] = []
@@ -126,12 +166,10 @@ class LLMJudgeVerifier(BaseVerifier):
         clipped = False
         exception_count = 0
 
-        for _ in range(self.samples):
-            try:
-                reply = self.judge(judge_prompt)
-            except Exception as exc:
+        for kind, reply in outcomes:
+            if kind == "err":
                 exception_count += 1
-                errors.append(f"judge raised {type(exc).__name__}: {exc}")
+                errors.append(f"judge raised {type(reply).__name__}: {reply}")
                 continue
             try:
                 raw, reasoning, conf = _parse_reply(str(reply))

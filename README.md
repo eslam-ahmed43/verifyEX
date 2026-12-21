@@ -167,6 +167,38 @@ print(registry.list_verifiers())
 
 ---
 
+## Async, and fuzzing a verifier
+
+Everything has an async form, with no new dependencies (standard `asyncio`). TRL accepts `async def` reward functions and runs several concurrently, which matters when a verifier waits on an LLM judge or on a test run.
+
+```python
+from verifyEX import async_reward_function, AuditEngine, MathVerifier, VerifierPipeline
+
+reward = async_reward_function(MathVerifier(), concurrency=16)   # pass to GRPOTrainer(reward_funcs=...)
+result = await MathVerifier().acall("q", r"\boxed{42}", expected="42")
+results = await verifier.abatch_verify(items, concurrency=16)
+result = await pipeline.acall("q", completion, expected="42")    # members run concurrently, gates still stop early
+report = await AuditEngine().arun(verifier, cases, concurrency=16)
+```
+
+An `LLMJudgeVerifier` can take an `async def` judge (an HTTP client, say). Called synchronously it runs the coroutine itself; called inside a running event loop it tells you to use `acall`.
+
+`fuzz_math_cases` generates labelled adversarial cases for a verifier, and the audit report breaks the mistakes down by category:
+
+```python
+from verifyEX import AuditEngine, MathVerifier
+from verifyEX.audit import fuzz_math_cases
+
+print(AuditEngine().run(MathVerifier(), fuzz_math_cases(["42", "1500", "3.5"])).summary())
+# By category (misjudged / total):
+#   format_variant, near_miss, hedge_two_answers, negation, number_stuffing,
+#   restated_question, self_correction, self_corruption, question_echo, no_answer, ...
+```
+
+Cases that must fail include `The answer is not 42`, `The answer is 42 or 43`, a list of guesses that contains the right number, and `\boxed{42} wait, actually \boxed{43}`; cases that must pass include noisy reasoning before the answer and a corrected first attempt. From the command line: `verifyEX cases math-fuzz --answers 42 1500 --out fuzz.jsonl`, then `verifyEX audit math --cases fuzz.jsonl`.
+
+Writing this suite found four real holes in `MathVerifier` (negation, "42 or 43", a guess list ending in the right number, a second "the answer is" on the same line), now fixed and tested. The suite was written alongside the fix, so a clean result for verifyEX is a regression guard, not a benchmark. As a different kind of example, Hugging Face Math-Verify with default settings misjudges 53 of 347 cases here (negation, "is the answer 42?", hedged answers); it is built to extract boxed and LaTeX answers, not to read free-text hedging, so this shows what the fuzzer measures rather than a defect in Math-Verify.
+
 ## Command line
 
 ```bash

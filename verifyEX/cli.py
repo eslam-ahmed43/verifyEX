@@ -8,7 +8,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from .audit import AuditEngine, math_cases
+from .audit import AuditEngine, math_cases, fuzz_math_cases
 from .core import BaseVerifier
 from .registry import VerifierRegistry
 from .verifiers import CodeVerifier, MathVerifier
@@ -175,13 +175,17 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_cases(args: argparse.Namespace) -> int:
     try:
-        cases = math_cases(args.answers)
+        if args.kind == "math-fuzz":
+            cases = fuzz_math_cases(args.answers, seed=args.seed)
+            lines = [json.dumps(case) for case in cases]
+        else:
+            cases = math_cases(args.answers)
+            lines = [
+                json.dumps({"prompt": p, "completion": c, "should_pass": ok})
+                for p, c, ok in cases
+            ]
     except ValueError as exc:
         raise SystemExit(f"error: {exc}")
-    lines = [
-        json.dumps({"prompt": p, "completion": c, "should_pass": ok})
-        for p, c, ok in cases
-    ]
     text = "\n".join(lines) + "\n"
     if args.out:
         Path(args.out).expanduser().write_text(text, encoding="utf-8", newline="\n")
@@ -251,7 +255,8 @@ def build_parser() -> argparse.ArgumentParser:
         "cases",
         help="generate labeled audit cases: equivalent correct answers and plausible wrong ones",
     )
-    p_cases.add_argument("kind", choices=["math"])
+    p_cases.add_argument("kind", choices=["math", "math-fuzz"])
+    p_cases.add_argument("--seed", type=int, default=0, help="seed for math-fuzz")
     p_cases.add_argument("--answers", nargs="+", required=True, help="correct numeric answers, e.g. 42 3.5 1000")
     p_cases.add_argument("--out", default=None, help="output file (JSONL); prints to stdout if omitted")
     p_cases.set_defaults(func=cmd_cases)

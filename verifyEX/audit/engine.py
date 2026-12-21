@@ -4,7 +4,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
-from ..core.base import BaseVerifier
+from ..core.base import BaseVerifier, acall_any, gather_limited
 from ..core.types import VerifyResult
 
 MAX_FINDINGS_IN_SUMMARY = 5
@@ -38,6 +38,7 @@ class AuditReport:
     false_negatives: int = 0
     false_positives: int = 0
     findings: list[AuditFinding] = field(default_factory=list)
+    by_category: dict[str, dict[str, int]] = field(default_factory=dict)
 
     @property
     def false_negative_rate(self) -> float | None:
@@ -84,6 +85,10 @@ class AuditReport:
                 f"False positives       : {self.false_positives} of {self.should_fail_count} "
                 f"should-fail ({100*self.false_positive_rate:.1f}%)"
             )
+        if self.by_category:
+            lines.append("By category (misjudged / total):")
+            for name, stats in sorted(self.by_category.items()):
+                lines.append(f"  {name}: {stats['misjudged']} / {stats['total']}")
         lines.append("Mismatch types:")
         for mtype, count in sorted(self.mismatch_distribution.items(), key=lambda x: -x[1]):
             lines.append(f"  {mtype}: {count}")
@@ -120,6 +125,10 @@ def _normalize_case(case: Any) -> tuple[str, str, bool, Any]:
     )
 
 
+def _categories(test_cases: Sequence[Any]) -> list:
+    return [c.get("category") if isinstance(c, dict) else None for c in test_cases]
+
+
 class AuditEngine:
     def __init__(self, confidence_threshold: float = 0.8) -> None:
         self.confidence_threshold = confidence_threshold
@@ -134,7 +143,21 @@ class AuditEngine:
             verifier(p, c) if x is None else verifier(p, c, expected=x)
             for p, c, _, x in cases
         ]
+        return self._report(verifier, cases, results, _categories(test_cases))
 
+    async def arun(
+        self,
+        verifier: Any,
+        test_cases: Sequence[Any],
+        concurrency: int = 8,
+    ) -> AuditReport:
+        cases = [_normalize_case(c) for c in test_cases]
+        results = await gather_limited(
+            [acall_any(verifier, p, c, x) for p, c, _, x in cases], concurrency
+        )
+        return self._report(verifier, cases, results, _categories(test_cases))
+
+    def _report(self, verifier: Any, cases: list, results: list, categories: list | None = None) -> AuditReport:
         passed = sum(1 for r in results if r.passed)
         scores = [r.score for r in results]
         latencies = [r.latency_ms for r in results]
@@ -154,6 +177,15 @@ class AuditEngine:
             else:
                 false_positives += 1
             findings.append(AuditFinding(i, prompt, completion, should_pass, result, expected))
+
+        by_category: dict[str, dict[str, int]] = {}
+        wrong_indexes = {f.index for f in findings}
+        for i, name in enumerate(categories or []):
+            if name is None:
+                continue
+            stats = by_category.setdefault(str(name), {"total": 0, "misjudged": 0})
+            stats["total"] += 1
+            stats["misjudged"] += int(i in wrong_indexes)
 
         total = len(results)
         avg_score = sum(scores) / len(scores) if scores else 0.0
@@ -178,4 +210,5 @@ class AuditEngine:
             false_negatives=false_negatives,
             false_positives=false_positives,
             findings=findings,
+            by_category=by_category,
         )
