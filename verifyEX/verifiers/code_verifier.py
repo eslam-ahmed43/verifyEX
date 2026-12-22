@@ -16,11 +16,24 @@ from ..core.types import Diagnosis, VerifyResult
 _RUNNER = Path(__file__).with_name("_code_runner.py")
 
 
+_FENCE = re.compile(r"```[ \t]*([\w+#.-]*)[^\n]*\n(.*?)(?:```|\Z)", re.DOTALL)
+_PYTHON_TAGS = {"", "python", "py", "python3", "py3", "python2", "pycon"}
+_DEFINES = re.compile(r"^\s*(?:async\s+def|def|class)\s+\w+", re.MULTILINE)
+
+
 def _extract_code(text: str) -> str:
-    match = re.search(r"```(?:python)?\n(.*?)```", text, re.DOTALL)
-    if match:
-        return match.group(1).strip()
-    return text.strip()
+    text = text.replace("\r\n", "\n")
+    blocks = [
+        body.strip()
+        for tag, body in _FENCE.findall(text)
+        if tag.lower() in _PYTHON_TAGS and body.strip()
+    ]
+    if not blocks:
+        return text.strip()
+    for block in blocks:
+        if _DEFINES.search(block):
+            return block
+    return blocks[0]
 
 
 def _kill_tree(proc: subprocess.Popen) -> None:
@@ -42,7 +55,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 
 class CodeVerifier(BaseVerifier):
     id = "code_verifier"
-    version = "0.2.0"
+    version = "0.3.0"
     threshold = 1.0
 
     def __init__(
@@ -51,6 +64,7 @@ class CodeVerifier(BaseVerifier):
         timeout: float = 5.0,
         memory_limit_mb: int | None = None,
         run_only: bool = False,
+        setup: str = "",
     ) -> None:
         if timeout <= 0:
             raise ValueError("timeout must be positive")
@@ -58,15 +72,18 @@ class CodeVerifier(BaseVerifier):
         self.timeout = timeout
         self.memory_limit_mb = memory_limit_mb
         self.run_only = run_only
+        self.setup = setup
 
-    def _run(self, code: str, test_cases: list[tuple[str, str]]) -> dict:
+    def _run(self, code: str, test_cases: list[tuple[str, str]], stmts: list[str] | None = None) -> dict:
         marker = f"@@verifyEX-{uuid.uuid4().hex}@@"
         payload = json.dumps(
             {
                 "code": code,
                 "cases": [[str(c), str(e)] for c, e in test_cases],
+                "stmts": [str(t) for t in (stmts or [])],
                 "marker": marker,
                 "memory_limit_mb": self.memory_limit_mb,
+                "setup": self.setup,
             }
         )
         with tempfile.TemporaryDirectory(prefix="verifyex-", ignore_cleanup_errors=True) as workdir:
@@ -106,9 +123,17 @@ class CodeVerifier(BaseVerifier):
         return {"status": "crash", "returncode": proc.returncode}
 
     def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
-        test_cases = self.test_cases if expected is None else [(str(c), str(e)) for c, e in expected]
+        stmts: list[str] = []
+        if expected is None:
+            test_cases = self.test_cases
+        elif isinstance(expected, str):
+            test_cases, stmts = [], [expected]
+        else:
+            items = list(expected)
+            stmts = [t for t in items if isinstance(t, str)]
+            test_cases = [(str(i[0]), str(i[1])) for i in items if not isinstance(i, str)]
         code = _extract_code(completion)
-        outcome = self._run(code, test_cases)
+        outcome = self._run(code, test_cases, stmts)
         status = outcome["status"]
 
         if status == "timeout":
@@ -136,7 +161,7 @@ class CodeVerifier(BaseVerifier):
                 mismatch_type="runtime_error",
             )
 
-        if not test_cases:
+        if not test_cases and not stmts:
             if self.run_only:
                 return VerifyResult.ok(score=1.0, reason="code executes without error (run_only)")
             return VerifyResult.fail(
@@ -157,7 +182,7 @@ class CodeVerifier(BaseVerifier):
             else:
                 evidence.append(f"[ERROR] {call} raised {case['error']}")
 
-        total = len(test_cases)
+        total = len(test_cases) + len(stmts)
         score = round(passed / total, 4)
         if score == 1.0:
             return VerifyResult(

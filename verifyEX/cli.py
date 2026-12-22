@@ -8,7 +8,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from .audit import AuditEngine, math_cases, fuzz_math_cases
+from .audit import AuditEngine, math_cases, fuzz_math_cases, fuzz_code_cases
 from .core import BaseVerifier
 from .registry import VerifierRegistry
 from .verifiers import CodeVerifier, MathVerifier
@@ -175,7 +175,19 @@ def cmd_audit(args: argparse.Namespace) -> int:
 
 def cmd_cases(args: argparse.Namespace) -> int:
     try:
-        if args.kind == "math-fuzz":
+        if args.kind == "code-fuzz":
+            if not args.problems:
+                raise ValueError("code-fuzz needs --problems FILE.jsonl with solution and tests per line")
+            rows = [
+                json.loads(line)
+                for line in Path(args.problems).expanduser().read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            cases = fuzz_code_cases(rows, seed=args.seed)
+            lines = [json.dumps(case) for case in cases]
+        elif not args.answers:
+            raise ValueError("this kind needs --answers")
+        elif args.kind == "math-fuzz":
             cases = fuzz_math_cases(args.answers, seed=args.seed)
             lines = [json.dumps(case) for case in cases]
         else:
@@ -255,9 +267,10 @@ def build_parser() -> argparse.ArgumentParser:
         "cases",
         help="generate labeled audit cases: equivalent correct answers and plausible wrong ones",
     )
-    p_cases.add_argument("kind", choices=["math", "math-fuzz"])
+    p_cases.add_argument("kind", choices=["math", "math-fuzz", "code-fuzz"])
     p_cases.add_argument("--seed", type=int, default=0, help="seed for math-fuzz")
-    p_cases.add_argument("--answers", nargs="+", required=True, help="correct numeric answers, e.g. 42 3.5 1000")
+    p_cases.add_argument("--answers", nargs="+", default=None, help="correct numeric answers, e.g. 42 3.5 1000")
+    p_cases.add_argument("--problems", default=None, help="JSONL of {solution, tests[, entry]} for code-fuzz")
     p_cases.add_argument("--out", default=None, help="output file (JSONL); prints to stdout if omitted")
     p_cases.set_defaults(func=cmd_cases)
 

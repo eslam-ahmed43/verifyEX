@@ -292,6 +292,37 @@ verifier = CodeVerifier(
 
 On timeout the whole process group is killed (best effort on Windows). This is process isolation, **not a security sandbox**. The generated code still runs with your user's permissions and can read files and use the network. If completions come from an untrusted source, run verifyEX inside a container or VM. Each check starts a new Python process, which costs a few tens of milliseconds.
 
+`expected` can also be `assert` statements, which is the format of HumanEval and MBPP. A string or a list of strings is run as test code, and a test passes when it raises nothing. `setup` runs before the completion (imports, or MBPP's `test_setup_code`):
+
+```python
+verifier = CodeVerifier(setup="from typing import List")
+verifier(prompt, completion, expected=["assert total([1, 2]) == 3"])
+# HumanEval style: one string that defines check(candidate) and calls it
+```
+
+Code is taken from fenced blocks tagged `python`, `py`, `Python`, `python3` or untagged (blocks tagged `bash`, `json` and so on are skipped). If there are several, the first one that defines a function or class is used. With no fence, the whole completion is treated as code.
+
+#### Checked on real code and on labeled fuzz cases
+
+Greedy answers from three small models on HumanEval (164) and the MBPP full test split (500), scored by `CodeVerifier` and by a plain "write a file and run it" harness that takes the first fenced block:
+
+| Model | HumanEval verifyEX / plain | MBPP verifyEX / plain |
+|---|---|---|
+| Qwen2.5-1.5B-Instruct | 54.3 / 54.3 | 43.6 / 43.6 |
+| Qwen2.5-3B-Instruct | 75.6 / 75.6 | 55.6 / 55.4 |
+| SmolLM2-1.7B-Instruct | 34.8 / 34.8 | 40.8 / 40.8 |
+
+The two agree on 1,991 of 1,992 answers. The one difference is a completion fenced as ` ```python code `, which `CodeVerifier` reads correctly and the plain harness does not. No answer that failed under `CodeVerifier` had working code in another block. These are pass rates under this prompt format with MBPP's tests shown in the prompt, not leaderboard numbers.
+
+`fuzz_code_cases` (CLI: `verifyEX cases code-fuzz --problems file.jsonl`) turns problems that have a reference solution and tests into labeled cases: formatting variants of correct code that must pass, and wrong code that must fail (empty or constant bodies, a hardcoded first test, syntax errors, infinite loops, `sys.exit(0)`, `os._exit(0)`, a missing import, no code at all). On 100 HumanEval and 100 MBPP problems (4,281 cases), `CodeVerifier` had no false negatives, and every one of those failure modes was caught. It does not catch two attacks that run inside the same process:
+
+- a returned object whose `__eq__` always returns `True`, which satisfies any `assert f(x) == y`;
+- code that walks the call stack, finds the verifier's own result channel and writes a passing result.
+
+No verifier that runs generated code in the process being judged can stop these. If the policy being trained can write arbitrary code, run verifyEX inside a container, and expect a model that finds these tricks to be rewarded for them.
+
+Python 3.14 and later evaluate annotations lazily, so a missing `from typing import List` no longer fails when a function is defined. The same completion can therefore pass on 3.14 and fail on 3.13. Pass `setup=` with the imports to get the same answer on both.
+
 ### Accuracy plus format
 
 Most RLVR recipes reward two things at once: a correct answer and a well-formed response. That is one pipeline:

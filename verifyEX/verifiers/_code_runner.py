@@ -28,8 +28,9 @@ def main():
     if payload.get("memory_limit_mb"):
         _limit_memory(payload["memory_limit_mb"])
 
+    setup = payload.get("setup") or ""
     try:
-        compiled = compile(payload["code"], "<verifyEX>", "exec")
+        compiled = compile(setup + ("\n" if setup else "") + payload["code"], "<verifyEX>", "exec")
     except SyntaxError as exc:
         emit({"status": "syntax_error", "msg": exc.msg, "lineno": exc.lineno})
 
@@ -42,6 +43,18 @@ def main():
         emit({"status": "runtime_error", "error": f"{type(exc).__name__}: {exc}"})
 
     cases = []
+    for stmt in payload.get("stmts", []):
+        label = stmt if len(stmt) <= 120 else stmt[:117] + "..."
+        try:
+            with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                exec(compile(stmt, "<verifyEX-test>", "exec"), namespace)
+            cases.append({"call": label, "expected": "no exception", "status": "pass"})
+        except AssertionError as exc:
+            cases.append({"call": label, "expected": "no exception", "status": "fail",
+                          "result": ("AssertionError: " + str(exc))[:200]})
+        except BaseException as exc:
+            cases.append({"call": label, "expected": "no exception", "status": "error",
+                          "error": f"{type(exc).__name__}: {exc}"[:200]})
     for call, expected in payload["cases"]:
         try:
             with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
