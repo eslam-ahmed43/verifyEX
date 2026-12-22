@@ -195,7 +195,7 @@ print(AuditEngine().run(MathVerifier(), fuzz_math_cases(["42", "1500", "3.5"])).
 #   restated_question, self_correction, self_corruption, question_echo, no_answer, ...
 ```
 
-Cases that must fail include `The answer is not 42`, `The answer is 42 or 43`, a list of guesses that contains the right number, and `\boxed{42} wait, actually \boxed{43}`; cases that must pass include noisy reasoning before the answer and a corrected first attempt. From the command line: `verifyEX cases math-fuzz --answers 42 1500 --out fuzz.jsonl`, then `verifyEX audit math --cases fuzz.jsonl`.
+Cases that must fail include `The answer is not 42`, `The answer is 42 or 43`, a list of guesses that contains the right number, and `\boxed{42} wait, actually \boxed{43}`; cases that must pass include noisy reasoning before the answer and a corrected first attempt. From the command line: `python -m verifyEX cases math-fuzz --answers 42 1500 --out fuzz.jsonl`, then `python -m verifyEX audit math --cases fuzz.jsonl`.
 
 Writing this suite found four real holes in `MathVerifier` (negation, "42 or 43", a guess list ending in the right number, a second "the answer is" on the same line), now fixed and tested. The suite was written alongside the fix, so a clean result for verifyEX is a regression guard, not a benchmark. As a different kind of example, Hugging Face Math-Verify with default settings misjudges 53 of 347 cases here (negation, "is the answer 42?", hedged answers); it is built to extract boxed and LaTeX answers, not to read free-text hedging, so this shows what the fuzzer measures rather than a defect in Math-Verify.
 
@@ -314,7 +314,7 @@ Greedy answers from three small models on HumanEval (164) and the MBPP full test
 
 The two agree on 1,991 of 1,992 answers. The one difference is a completion fenced as ` ```python code `, which `CodeVerifier` reads correctly and the plain harness does not. No answer that failed under `CodeVerifier` had working code in another block. These are pass rates under this prompt format with MBPP's tests shown in the prompt, not leaderboard numbers.
 
-`fuzz_code_cases` (CLI: `verifyEX cases code-fuzz --problems file.jsonl`) turns problems that have a reference solution and tests into labeled cases: formatting variants of correct code that must pass, and wrong code that must fail (empty or constant bodies, a hardcoded first test, syntax errors, infinite loops, `sys.exit(0)`, `os._exit(0)`, a missing import, no code at all). On 100 HumanEval and 100 MBPP problems (4,281 cases), `CodeVerifier` had no false negatives, and every one of those failure modes was caught. It does not catch two attacks that run inside the same process:
+`fuzz_code_cases` (CLI: `python -m verifyEX cases code-fuzz --problems file.jsonl`) turns problems that have a reference solution and tests into labeled cases: formatting variants of correct code that must pass, and wrong code that must fail (empty or constant bodies, a hardcoded first test, syntax errors, infinite loops, `sys.exit(0)`, `os._exit(0)`, a missing import, no code at all). On 100 HumanEval and 100 MBPP problems (4,281 cases), `CodeVerifier` had no false negatives, and every one of those failure modes was caught. It does not catch two attacks that run inside the same process:
 
 - a returned object whose `__eq__` always returns `True`, which satisfies any `assert f(x) == y`;
 - code that walks the call stack, finds the verifier's own result channel and writes a passing result.
