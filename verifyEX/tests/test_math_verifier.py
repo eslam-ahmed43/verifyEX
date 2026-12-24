@@ -4,7 +4,7 @@ from verifyEX.verifiers import MathVerifier
 
 @pytest.fixture
 def v():
-    return MathVerifier()
+    return MathVerifier(reference_from_prompt=True)
 
 
 def test_exact_match(v):
@@ -47,18 +47,18 @@ def test_strict_by_default(v):
 
 
 def test_tolerance_is_opt_in():
-    loose = MathVerifier(rel_tol=1e-3)
+    loose = MathVerifier(reference_from_prompt=True, rel_tol=1e-3)
     assert loose("#### 100", "99.999").passed
     assert not loose("#### 100", "99").passed
 
 
 def test_abs_tolerance():
-    assert MathVerifier(abs_tol=0.01)("#### 5", "5.005").passed
+    assert MathVerifier(reference_from_prompt=True, abs_tol=0.01)("#### 5", "5.005").passed
 
 
 def test_negative_tolerance_rejected():
     with pytest.raises(ValueError):
-        MathVerifier(rel_tol=-1)
+        MathVerifier(reference_from_prompt=True, rel_tol=-1)
 
 
 @pytest.mark.parametrize("completion", [
@@ -98,7 +98,7 @@ def test_wrong_answers_score_zero_by_default(v):
 
 
 def test_partial_credit_is_opt_in_and_capped():
-    pc = MathVerifier(partial_credit=True)
+    pc = MathVerifier(reference_from_prompt=True, partial_credit=True)
     near = pc("#### 100000", "100001")
     far = pc("#### 100", "150")
     assert not near.passed
@@ -108,7 +108,7 @@ def test_partial_credit_is_opt_in_and_capped():
 
 
 def test_answer_tags():
-    v = MathVerifier()
+    v = MathVerifier(reference_from_prompt=True)
     assert v("q", "<think>6*7</think><answer>42</answer>", expected="42").passed
     assert v("q", "<answer> 42. </answer>", expected="42").passed
     assert v("q", "<answer>$1,000$</answer>", expected="1000").passed

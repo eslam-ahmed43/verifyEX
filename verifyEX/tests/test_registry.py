@@ -12,7 +12,7 @@ def tmp_registry(tmp_path):
 
 
 def test_publish_and_list(tmp_registry):
-    v = MathVerifier()
+    v = MathVerifier(reference_from_prompt=True)
     entry = tmp_registry.publish(v, name="math", author="test", tags=["math"])
     assert entry.name == "math"
     assert entry.author == "test"
@@ -23,7 +23,7 @@ def test_publish_and_list(tmp_registry):
 
 
 def test_list_by_tag(tmp_registry):
-    tmp_registry.publish(MathVerifier(), name="math", tags=["math", "gsm8k"])
+    tmp_registry.publish(MathVerifier(reference_from_prompt=True), name="math", tags=["math", "gsm8k"])
     tmp_registry.publish(CodeVerifier(), name="code", tags=["code"])
     math_only = tmp_registry.list_verifiers(tag="math")
     assert len(math_only) == 1
@@ -31,7 +31,7 @@ def test_list_by_tag(tmp_registry):
 
 
 def test_pull_verifier(tmp_registry):
-    tmp_registry.publish(MathVerifier(), name="math", tags=["math"])
+    tmp_registry.publish(MathVerifier(reference_from_prompt=True), name="math", tags=["math"])
     v = tmp_registry.pull("math")
     assert isinstance(v, MathVerifier)
     result = v("What is 2+2? The answer is #### 4", "#### 4")
@@ -44,7 +44,7 @@ def test_pull_missing_raises(tmp_registry):
 
 
 def test_remove_verifier(tmp_registry):
-    tmp_registry.publish(MathVerifier(), name="math", tags=["math"])
+    tmp_registry.publish(MathVerifier(reference_from_prompt=True), name="math", tags=["math"])
     tmp_registry.remove("math")
     assert tmp_registry.list_verifiers() == []
 
@@ -55,7 +55,7 @@ def test_remove_missing_raises(tmp_registry):
 
 
 def test_info(tmp_registry):
-    tmp_registry.publish(MathVerifier(), name="math", description="GSM8K verifier")
+    tmp_registry.publish(MathVerifier(reference_from_prompt=True), name="math", description="GSM8K verifier")
     info = tmp_registry.info("math")
     assert info.description == "GSM8K verifier"
     assert info.verifier_class == "MathVerifier"
@@ -63,7 +63,7 @@ def test_info(tmp_registry):
 
 def test_registry_persists(tmp_path):
     reg1 = VerifierRegistry(registry_dir=tmp_path / "registry")
-    reg1.publish(MathVerifier(), name="math", tags=["math"])
+    reg1.publish(MathVerifier(reference_from_prompt=True), name="math", tags=["math"])
     reg2 = VerifierRegistry(registry_dir=tmp_path / "registry")
     assert len(reg2.list_verifiers()) == 1
     assert reg2.list_verifiers()[0].name == "math"

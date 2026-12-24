@@ -14,7 +14,7 @@ MATH_CASES = [
 
 def test_audit_basic():
     engine = AuditEngine()
-    report = engine.run(MathVerifier(), MATH_CASES)
+    report = engine.run(MathVerifier(reference_from_prompt=True), MATH_CASES)
     assert report.total == 5
     assert report.passed == 3
     assert report.failed == 2
@@ -24,7 +24,7 @@ def test_audit_basic():
 
 def test_audit_summary_string():
     engine = AuditEngine()
-    report = engine.run(MathVerifier(), MATH_CASES)
+    report = engine.run(MathVerifier(reference_from_prompt=True), MATH_CASES)
     s = report.summary()
     assert "Verifier" in s
     assert "Reliability" in s
@@ -37,6 +37,6 @@ def test_audit_all_pass():
         ("#### 2", "2"),
         ("#### 3", "3"),
     ]
-    report = engine.run(MathVerifier(), cases)
+    report = engine.run(MathVerifier(reference_from_prompt=True), cases)
     assert report.passed == 3
     assert report.reliability_score == 1.0

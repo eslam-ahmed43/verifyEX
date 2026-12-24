@@ -12,7 +12,7 @@ from verifyEX.audit import AuditEngine
 
 
 def test_math_takes_last_answer():
-    v = MathVerifier()
+    v = MathVerifier(reference_from_prompt=True)
     assert v("q", "First attempt: 40\nAfter checking, the final answer is 42.", expected="42").passed
     assert v("q", "Step 1: 3+4 = 7\nStep 2: 7*6 = 42\nSo it is 42", expected="42").passed
     assert v("q", "#### 40\nWait, redo.\n#### 42", expected="42").passed
@@ -27,12 +27,12 @@ def test_no_test_cases_scores_zero_by_default():
 
 def test_negative_weight_rejected():
     with pytest.raises(ValueError):
-        VerifierPipeline([WeightedVerifier(MathVerifier(), weight=-1), WeightedVerifier(MathVerifier(), weight=2)])
+        VerifierPipeline([WeightedVerifier(MathVerifier(reference_from_prompt=True), weight=-1), WeightedVerifier(MathVerifier(reference_from_prompt=True), weight=2)])
 
 
 def test_reward_function_prompt_length_mismatch():
     with pytest.raises(ValueError):
-        reward_function(MathVerifier())(["a"], ["1", "2"], answer=["1", "2"])
+        reward_function(MathVerifier(reference_from_prompt=True))(["a"], ["1", "2"], answer=["1", "2"])
 
 
 def test_judge_picks_json_with_score_among_many():
@@ -50,13 +50,13 @@ def test_judge_rejects_non_finite_score():
 def test_registry_rejects_bad_names(tmp_path, bad):
     reg = VerifierRegistry(registry_dir=tmp_path / "reg")
     with pytest.raises(ValueError):
-        reg.publish(MathVerifier(), name=bad)
+        reg.publish(MathVerifier(reference_from_prompt=True), name=bad)
     assert not (tmp_path / "outside").exists()
 
 
 def test_registry_good_name_roundtrip(tmp_path):
     reg = VerifierRegistry(registry_dir=tmp_path / "reg")
-    reg.publish(MathVerifier(), name="my-math_1.0")
+    reg.publish(MathVerifier(reference_from_prompt=True), name="my-math_1.0")
     assert reg.pull("my-math_1.0").id == "math_verifier"
     reg.remove("my-math_1.0")
 
@@ -74,5 +74,5 @@ def test_timeout_kills_child_processes(tmp_path):
 
 def test_balanced_accuracy():
     cases = [("q", "42", True, "42"), ("q", "41", False, "42"), ("q", "41", True, "42")]
-    r = AuditEngine().run(MathVerifier(), cases)
+    r = AuditEngine().run(MathVerifier(reference_from_prompt=True), cases)
     assert r.balanced_accuracy == pytest.approx(0.75)

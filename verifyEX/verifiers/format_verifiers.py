@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from ..core.base import BaseVerifier
+from ..core.version import PACKAGE_VERSION
 from ..core.types import Diagnosis, VerifyResult
 
 
@@ -25,7 +26,8 @@ def _result(score: float, summary: str, mismatch: str, expected: Any = None,
 
 class RegexVerifier(BaseVerifier):
     id = "regex"
-    version = "0.1.0"
+    version = PACKAGE_VERSION
+    uses_expected = False
     threshold = 1.0
 
     def __init__(
@@ -60,7 +62,8 @@ class RegexVerifier(BaseVerifier):
 
 class JSONVerifier(BaseVerifier):
     id = "json_format"
-    version = "0.1.0"
+    version = PACKAGE_VERSION
+    uses_expected = False
     threshold = 1.0
 
     def __init__(
@@ -143,7 +146,8 @@ class JSONVerifier(BaseVerifier):
 
 class TagFormatVerifier(BaseVerifier):
     id = "tag_format"
-    version = "0.1.0"
+    version = PACKAGE_VERSION
+    uses_expected = False
     threshold = 1.0
 
     def __init__(

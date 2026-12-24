@@ -10,6 +10,7 @@ import statistics
 from typing import Callable
 
 from ..core.base import BaseVerifier
+from ..core.version import PACKAGE_VERSION
 from ..core.types import Diagnosis, VerifyResult
 
 DEFAULT_RUBRIC = "The response must correctly and completely solve the task."
@@ -43,6 +44,7 @@ def _fill(template: str, values: dict[str, str]) -> str:
 def _parse_reply(reply: str) -> tuple[float, str, float | None]:
     text = reply.strip()
     decoder = json.JSONDecoder()
+    found: tuple[float, str, float | None] | None = None
     for start in (i for i, ch in enumerate(text) if ch == "{"):
         try:
             data, _ = decoder.raw_decode(text[start:])
@@ -59,17 +61,23 @@ def _parse_reply(reply: str) -> tuple[float, str, float | None]:
                 continue
             if conf is not None:
                 conf = min(1.0, max(0.0, conf))
-            return score, str(data.get("reasoning", "")).strip(), conf
-    match = _SCORE_FALLBACK.search(text)
-    if match:
-        return float(match.group(1)), "", None
+            found = (score, str(data.get("reasoning", "")).strip(), conf)
+    if found is not None:
+        return found
+    matches = _SCORE_FALLBACK.findall(text)
+    if matches:
+        return float(matches[-1]), "", None
     raise ValueError("no score found in judge reply")
 
 
 class LLMJudgeVerifier(BaseVerifier):
     id = "llm_judge"
-    version = "0.1.0"
+    version = PACKAGE_VERSION
     threshold = 0.7
+
+    @property
+    def uses_expected(self) -> bool:
+        return "{expected}" in self.template or "{expected}" in self.rubric
 
     def __init__(
         self,

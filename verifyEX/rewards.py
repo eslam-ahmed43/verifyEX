@@ -15,6 +15,25 @@ def _text(item: Any) -> str:
     return str(item)
 
 
+def _references(verifier, expected_column, kwargs, count):
+    if not expected_column or not accepts_expected(verifier):
+        return None
+    if expected_column not in kwargs:
+        if not getattr(verifier, "uses_expected", True):
+            return None
+        raise ValueError(
+            f"the trainer did not pass a column named '{expected_column}' "
+            f"(got: {', '.join(sorted(kwargs)) or 'none'}). Name the dataset column that holds the "
+            "reference answer with expected_column=..., or pass expected_column=None to run without one."
+        )
+    references = kwargs[expected_column]
+    if len(references) != count:
+        raise ValueError(
+            f"column '{expected_column}' has {len(references)} values for {count} completions"
+        )
+    return references
+
+
 def reward_function(
     verifier: Callable[..., Any],
     expected_column: str | None = "answer",
@@ -25,13 +44,8 @@ def reward_function(
             raise ValueError(
                 f"got {len(prompts)} prompts for {len(completions)} completions"
             )
-        references = kwargs.get(expected_column) if expected_column else None
-        if references is not None and len(references) != len(completions):
-            raise ValueError(
-                f"column '{expected_column}' has {len(references)} values "
-                f"for {len(completions)} completions"
-            )
-        use_reference = references is not None and accepts_expected(verifier)
+        references = _references(verifier, expected_column, kwargs, len(completions))
+        use_reference = references is not None
         rewards: list[float] = []
         for i, completion in enumerate(completions):
             prompt = _text(prompts[i])
@@ -57,13 +71,8 @@ def async_reward_function(
             raise ValueError(
                 f"got {len(prompts)} prompts for {len(completions)} completions"
             )
-        references = kwargs.get(expected_column) if expected_column else None
-        if references is not None and len(references) != len(completions):
-            raise ValueError(
-                f"column '{expected_column}' has {len(references)} values "
-                f"for {len(completions)} completions"
-            )
-        use_reference = references is not None and accepts_expected(verifier)
+        references = _references(verifier, expected_column, kwargs, len(completions))
+        use_reference = references is not None
         jobs = [
             acall_any(
                 verifier,

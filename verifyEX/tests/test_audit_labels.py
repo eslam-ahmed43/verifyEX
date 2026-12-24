@@ -107,7 +107,7 @@ def test_math_cases_are_labeled_both_ways():
     cases = math_cases(["42"])
     assert any(c[2] for c in cases)
     assert any(not c[2] for c in cases)
-    assert all(c[0] == "Compute the value. #### 42" for c in cases)
+    assert all(c[0] == "Compute the value." and c[3] == "42" for c in cases)
 
 
 def test_math_cases_reject_non_numbers():
@@ -117,12 +117,12 @@ def test_math_cases_reject_non_numbers():
 
 def test_math_verifier_is_accurate_on_generated_cases():
     answers = ["42", "3.5", "-7", "0", "1000", "12345", "100000", "2.25", "999999"]
-    r = AuditEngine().run(MathVerifier(), math_cases(answers))
+    r = AuditEngine().run(MathVerifier(reference_from_prompt=True), math_cases(answers))
     assert r.false_negatives == 0
     assert r.false_positives == 0
     assert r.reliability_score == 1.0
 
 
 def test_loose_tolerance_is_caught_by_the_audit():
-    r = AuditEngine().run(MathVerifier(rel_tol=1e-3), math_cases(["1000", "12345"]))
+    r = AuditEngine().run(MathVerifier(rel_tol=0.05), math_cases(["3.5", "12.5"]))
     assert r.false_positives > 0

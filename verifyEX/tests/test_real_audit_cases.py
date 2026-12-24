@@ -37,23 +37,23 @@ FAIL_CASES = [
 
 @pytest.mark.parametrize("expected,completion", PASS_CASES)
 def test_real_correct_answers_pass(expected, completion):
-    result = MathVerifier()("q", completion, expected=expected)
+    result = MathVerifier(reference_from_prompt=True)("q", completion, expected=expected)
     assert result.passed, (result.diagnosis.mismatch_type, result.diagnosis.got)
 
 
 @pytest.mark.parametrize("expected,completion", FAIL_CASES)
 def test_real_wrong_answers_fail(expected, completion):
-    assert not MathVerifier()("q", completion, expected=expected).passed
+    assert not MathVerifier(reference_from_prompt=True)("q", completion, expected=expected).passed
 
 
 def test_symbolic_reference_is_reported_not_guessed():
-    result = MathVerifier()("q", r"\boxed{4\sqrt{3}}", expected=r"16 \sqrt{3}")
+    result = MathVerifier(reference_from_prompt=True)("q", r"\boxed{4\sqrt{3}}", expected=r"16 \sqrt{3}")
     assert result.diagnosis.mismatch_type == "unsupported_reference"
 
 
 def test_symbolic_backend_when_installed():
     pytest.importorskip("math_verify")
-    verifier = MathVerifier(symbolic=True)
+    verifier = MathVerifier(reference_from_prompt=True, symbolic=True)
     assert verifier("q", r"\boxed{(b+2)(a+5)}", expected="(a+5)(b+2)").passed
     assert verifier("q", r"\boxed{6 + 9i}", expected="6+9i").passed
     assert not verifier("q", r"\boxed{4\sqrt{3}}", expected=r"16 \sqrt{3}").passed
@@ -71,22 +71,22 @@ SECOND_ROUND_PASS = [
 
 @pytest.mark.parametrize("expected,completion", SECOND_ROUND_PASS)
 def test_second_round_real_answers_pass(expected, completion):
-    result = MathVerifier()("q", completion, expected=expected)
+    result = MathVerifier(reference_from_prompt=True)("q", completion, expected=expected)
     assert result.passed, (result.diagnosis.mismatch_type, result.diagnosis.got)
 
 
 def test_final_answer_expression_is_not_first_operand():
-    assert not MathVerifier()("q", "The final answer is 6 * 7 = 43", expected="6").passed
+    assert not MathVerifier(reference_from_prompt=True)("q", "The final answer is 6 * 7 = 43", expected="6").passed
 
 
 def test_text_reference_is_routed_to_symbolic_not_parse_error():
-    result = MathVerifier()("q", r"\boxed{Evelyn}", expected=r"\text{Evelyn}")
+    result = MathVerifier(reference_from_prompt=True)("q", r"\boxed{Evelyn}", expected=r"\text{Evelyn}")
     assert result.diagnosis.mismatch_type == "unsupported_reference"
 
 
 def test_symbolic_text_and_choice_answers():
     pytest.importorskip("math_verify")
-    verifier = MathVerifier(symbolic=True)
+    verifier = MathVerifier(reference_from_prompt=True, symbolic=True)
     assert verifier("q", r"the answer is \boxed{east}", expected=r"\text{east}").passed
     assert verifier("q", r"\boxed{\text{C}}", expected=r"\text{(C)}").passed
 
@@ -106,9 +106,9 @@ THIRD_ROUND_FAIL = [
 
 @pytest.mark.parametrize("expected,completion", THIRD_ROUND_PASS)
 def test_third_round_real_answers_pass(expected, completion):
-    assert MathVerifier()("q", completion, expected=expected).passed
+    assert MathVerifier(reference_from_prompt=True)("q", completion, expected=expected).passed
 
 
 @pytest.mark.parametrize("expected,completion", THIRD_ROUND_FAIL)
 def test_relations_are_not_answers(expected, completion):
-    assert not MathVerifier()("q", completion, expected=expected).passed
+    assert not MathVerifier(reference_from_prompt=True)("q", completion, expected=expected).passed

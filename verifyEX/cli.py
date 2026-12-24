@@ -115,7 +115,7 @@ def load_cases(path: str) -> list[tuple[str, str, bool, object]]:
     except json.JSONDecodeError as exc:
         raise SystemExit(f"error: invalid JSON in {file}: {exc}")
 
-    cases: list[tuple[str, str, bool, object]] = []
+    cases: list[dict] = []
     for i, row in enumerate(rows, start=1):
         if not isinstance(row, dict) or "prompt" not in row or "completion" not in row:
             raise SystemExit(
@@ -124,7 +124,15 @@ def load_cases(path: str) -> list[tuple[str, str, bool, object]]:
         should_pass = row.get("should_pass", True)
         if not isinstance(should_pass, bool):
             raise SystemExit(f"error: case {i} in {file.name}: 'should_pass' must be true or false")
-        cases.append((str(row["prompt"]), str(row["completion"]), should_pass, row.get("expected")))
+        cases.append(
+            {
+                "prompt": str(row["prompt"]),
+                "completion": str(row["completion"]),
+                "should_pass": should_pass,
+                "expected": row.get("expected"),
+                "category": row.get("category"),
+            }
+        )
     return cases
 
 
@@ -193,8 +201,8 @@ def cmd_cases(args: argparse.Namespace) -> int:
         else:
             cases = math_cases(args.answers)
             lines = [
-                json.dumps({"prompt": p, "completion": c, "should_pass": ok})
-                for p, c, ok in cases
+                json.dumps({"prompt": p, "completion": c, "should_pass": ok, "expected": e})
+                for p, c, ok, e in cases
             ]
     except ValueError as exc:
         raise SystemExit(f"error: {exc}")
@@ -209,7 +217,13 @@ def cmd_cases(args: argparse.Namespace) -> int:
 
 def cmd_verify(args: argparse.Namespace) -> int:
     verifier = resolve_verifier(args.target, args.registry_dir)
-    result = verifier(args.prompt, args.completion)
+    expected = args.expected
+    if expected is not None and expected.lstrip().startswith("["):
+        try:
+            expected = json.loads(expected)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"error: --expected looks like JSON but is invalid: {exc}")
+    result = verifier(args.prompt, args.completion, expected=expected)
 
     if args.json:
         print(
@@ -278,6 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_verify.add_argument("target", help=target_help)
     p_verify.add_argument("--prompt", required=True)
     p_verify.add_argument("--completion", required=True)
+    p_verify.add_argument("--expected", default=None, help="reference answer, or a JSON list of tests for code")
     p_verify.add_argument("--json", action="store_true")
     p_verify.add_argument("--registry-dir", default=None)
     p_verify.set_defaults(func=cmd_verify)

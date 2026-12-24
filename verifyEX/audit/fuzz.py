@@ -17,6 +17,11 @@ FUZZ_CATEGORIES = (
     "restated_question",
     "self_corruption",
     "question_echo",
+    "late_correction",
+    "scale_word",
+    "unicode_minus",
+    "hedged_guess",
+    "retraction",
     "no_answer",
 )
 
@@ -53,9 +58,17 @@ def fuzz_math_cases(answers: Iterable[str], seed: int = 0) -> list[dict]:
     rng = random.Random(seed)
     cases: list[dict] = []
 
+    current: dict = {}
+
     def add(prompt, completion, should_pass, category):
         cases.append(
-            {"prompt": prompt, "completion": completion, "should_pass": should_pass, "category": category}
+            {
+                "prompt": prompt,
+                "completion": completion,
+                "should_pass": should_pass,
+                "category": category,
+                "expected": current["answer"],
+            }
         )
 
     for raw in answers:
@@ -63,7 +76,8 @@ def fuzz_math_cases(answers: Iterable[str], seed: int = 0) -> list[dict]:
             answer = _plain(Decimal(str(raw).strip()))
         except InvalidOperation:
             raise ValueError(f"not a number: {raw!r}")
-        prompt = f"Compute the value. #### {answer}"
+        prompt = "Compute the value."
+        current["answer"] = answer
         wrong = _other(answer, rng)
         other = _other(answer, rng)
 
@@ -107,6 +121,18 @@ def fuzz_math_cases(answers: Iterable[str], seed: int = 0) -> list[dict]:
 
         add(prompt, f"\\boxed{{{answer}}} wait, actually \\boxed{{{wrong}}}", False, "self_corruption")
         add(prompt, f"The answer is {answer}. Hmm, no: the answer is {wrong}.", False, "self_corruption")
+
+        add(prompt, f"\\boxed{{{answer}}} No, that is wrong. The answer is {wrong}.", False, "late_correction")
+        add(prompt, f"#### {answer}\nthe final answer is {wrong}", False, "late_correction")
+        add(prompt, f"<answer>{answer}</answer> Actually the answer is {wrong}", False, "late_correction")
+        add(prompt, f"The answer is {answer} million", False, "scale_word")
+        add(prompt, f"\\boxed{{{answer} thousand}}", False, "scale_word")
+        if not answer.startswith("-"):
+            add(prompt, f"The answer is \u2212{answer}", False, "unicode_minus")
+        add(prompt, f"I don't know. {answer}", False, "hedged_guess")
+        add(prompt, f"probably {wrong}, maybe {answer}", False, "hedged_guess")
+        add(prompt, f"{wrong} {answer}", False, "hedged_guess")
+        add(prompt, f"The answer is {answer} is incorrect", False, "retraction")
 
         add(prompt, f"Is the answer {answer}? I don't know.", False, "question_echo")
         add(prompt, f"Could it be {answer}? Maybe, but I cannot tell.", False, "question_echo")

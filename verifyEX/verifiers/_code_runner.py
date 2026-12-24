@@ -1,5 +1,5 @@
+import builtins
 import contextlib
-import io
 import json
 import os
 import sys
@@ -11,6 +11,16 @@ def _limit_memory(megabytes):
 
         limit = int(megabytes) * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+    except Exception:
+        pass
+
+
+def _limit_output(megabytes):
+    try:
+        import resource
+
+        limit = int(megabytes) * 1024 * 1024
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
     except Exception:
         pass
 
@@ -27,20 +37,33 @@ def main():
 
     if payload.get("memory_limit_mb"):
         _limit_memory(payload["memory_limit_mb"])
+    _limit_output(payload.get("max_output_mb") or 64)
 
     setup = payload.get("setup") or ""
+    sink = open(os.devnull, "w")
+    namespace = {}
+    if setup:
+        try:
+            exec(compile(setup, "<verifyEX-setup>", "exec"), namespace)
+        except BaseException as exc:
+            emit({"status": "runtime_error", "error": f"setup failed: {type(exc).__name__}: {exc}"})
     try:
-        compiled = compile(setup + ("\n" if setup else "") + payload["code"], "<verifyEX>", "exec")
+        compiled = compile(payload["code"], "<verifyEX>", "exec")
     except SyntaxError as exc:
         emit({"status": "syntax_error", "msg": exc.msg, "lineno": exc.lineno})
 
-    namespace = {}
-    sink = io.StringIO()
     try:
         with contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             exec(compiled, namespace)
     except BaseException as exc:
         emit({"status": "runtime_error", "error": f"{type(exc).__name__}: {exc}"})
+
+    builtin_names = set(dir(builtins))
+    namespace = {
+        name: value
+        for name, value in namespace.items()
+        if name not in builtin_names or name in ("__name__", "__doc__", "__builtins__")
+    }
 
     cases = []
     for stmt in payload.get("stmts", []):

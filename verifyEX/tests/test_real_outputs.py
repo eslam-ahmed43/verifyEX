@@ -28,21 +28,21 @@ WRONG = [
 
 @pytest.mark.parametrize("expected,completion", CORRECT)
 def test_latex_wrapped_correct_answers_pass(expected, completion):
-    r = MathVerifier()("q", completion, expected=expected)
+    r = MathVerifier(reference_from_prompt=True)("q", completion, expected=expected)
     assert r.passed, (r.diagnosis.mismatch_type, r.diagnosis.got)
 
 
 @pytest.mark.parametrize("expected,completion", WRONG)
 def test_latex_wrapped_wrong_answers_fail(expected, completion):
-    assert not MathVerifier()("q", completion, expected=expected).passed
+    assert not MathVerifier(reference_from_prompt=True)("q", completion, expected=expected).passed
 
 
 def test_malformed_thousands_separator_not_accepted():
-    assert not MathVerifier()("q", "the final answer is $1,0834$.", expected="10834").passed
+    assert not MathVerifier(reference_from_prompt=True)("q", "the final answer is $1,0834$.", expected="10834").passed
 
 
 def test_latex_thousands_join():
-    assert MathVerifier()("q", "\\(1\\,234\\)", expected="1234").passed
+    assert MathVerifier(reference_from_prompt=True)("q", "\\(1\\,234\\)", expected="1234").passed
 
 
 ARRAY_FINAL = (
@@ -70,17 +70,17 @@ SECOND_ROUND_WRONG = [
 
 @pytest.mark.parametrize("expected,completion", SECOND_ROUND_CORRECT)
 def test_second_round_correct_answers_pass(expected, completion):
-    r = MathVerifier()("q", completion, expected=expected)
+    r = MathVerifier(reference_from_prompt=True)("q", completion, expected=expected)
     assert r.passed, (r.diagnosis.mismatch_type, r.diagnosis.got)
 
 
 @pytest.mark.parametrize("expected,completion", SECOND_ROUND_WRONG)
 def test_second_round_wrong_answers_fail(expected, completion):
-    assert not MathVerifier()("q", completion, expected=expected).passed
+    assert not MathVerifier(reference_from_prompt=True)("q", completion, expected=expected).passed
 
 
 def test_answer_is_does_not_take_first_operand():
-    v = MathVerifier()
+    v = MathVerifier(reference_from_prompt=True)
     assert not v("q", "The final answer is 6 * 7 = 43", expected="6").passed
     assert v("q", "The final answer is 6 * 7 = 42", expected="42").passed
     assert v("q", "The answer is 42 - done.", expected="42").passed

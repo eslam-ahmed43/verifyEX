@@ -158,9 +158,9 @@ def test_accuracy_plus_format_pipeline():
         WeightedVerifier(MathVerifier(), weight=0.8),
         WeightedVerifier(TagFormatVerifier(), weight=0.2),
     ])
-    prompt = "What is 2+2? #### 4"
-    good = pipeline(prompt, "<think>2+2 is 4</think><answer>#### 4</answer>")
-    bad_format = pipeline(prompt, "#### 4")
+    prompt = "What is 2+2?"
+    good = pipeline(prompt, "<think>2+2 is 4</think><answer>#### 4</answer>", expected="4")
+    bad_format = pipeline(prompt, "#### 4", expected="4")
     assert good.score == pytest.approx(1.0)
     assert bad_format.score == pytest.approx(0.8)
 

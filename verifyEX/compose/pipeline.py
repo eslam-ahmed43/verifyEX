@@ -1,5 +1,6 @@
 from __future__ import annotations
 import asyncio
+import time
 from dataclasses import dataclass
 from ..core.base import BaseVerifier, accepts_expected, acall_any
 from ..core.types import VerifyResult, Diagnosis
@@ -23,7 +24,13 @@ class VerifierPipeline:
         self._steps = steps
         self._total_weight = total
 
+    def _stamp(self, result: VerifyResult, started: float) -> VerifyResult:
+        result.latency_ms = (time.perf_counter() - started) * 1000
+        result.verifier_id = self.id
+        return result
+
     def __call__(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        started = time.perf_counter()
         evidence: list[str] = []
         weighted_score = 0.0
 
@@ -35,7 +42,7 @@ class VerifierPipeline:
             vid = step.verifier.id
 
             if step.gate and not result.passed:
-                return self._gate_failure(vid, result, evidence)
+                return self._stamp(self._gate_failure(vid, result, evidence), started)
 
             if not step.gate:
                 weighted_score += result.score * (step.weight / self._total_weight)
@@ -44,7 +51,7 @@ class VerifierPipeline:
                 f"[{vid}] score={result.score:.3f} — {result.diagnosis.summary}"
             )
 
-        return self._finish(weighted_score, evidence)
+        return self._stamp(self._finish(weighted_score, evidence), started)
 
     def _gate_failure(self, vid, result, evidence) -> VerifyResult:
         return VerifyResult(
@@ -76,6 +83,7 @@ class VerifierPipeline:
         )
 
     async def acall(self, prompt: str, completion: str, expected=None) -> VerifyResult:
+        started = time.perf_counter()
         evidence: list[str] = []
         weighted_score = 0.0
         pending: list[WeightedVerifier] = []
@@ -101,12 +109,16 @@ class VerifierPipeline:
             await flush()
             result = await acall_any(step.verifier, prompt, completion, expected)
             if not result.passed:
-                return self._gate_failure(step.verifier.id, result, evidence)
+                return self._stamp(self._gate_failure(step.verifier.id, result, evidence), started)
             evidence.append(
                 f"[{step.verifier.id}] score={result.score:.3f} — {result.diagnosis.summary}"
             )
         await flush()
-        return self._finish(weighted_score, evidence)
+        return self._stamp(self._finish(weighted_score, evidence), started)
+
+    @property
+    def uses_expected(self) -> bool:
+        return any(getattr(s.verifier, "uses_expected", True) for s in self._steps)
 
     @property
     def id(self) -> str:

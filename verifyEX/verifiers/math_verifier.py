@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from fractions import Fraction
 
 from ..core.base import BaseVerifier
+from ..core.version import PACKAGE_VERSION
 from ..core.types import Diagnosis, VerifyResult
 
 MAX_PARTIAL_SCORE = 0.99
@@ -11,6 +13,18 @@ _NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)"
 _TOKEN = r"(?:" + _NUM + r"\s*/\s*" + _NUM + r"|\\frac\{" + _NUM + r"\}\{" + _NUM + r"\}|" + _NUM + r")"
 _UNITS = r"(?:\s*(?:cm|mm|km|kg|mg|ml|lbs|oz|ft|mph|hrs?|mins?|secs?)\b|\s+(?!(?:in|the|of|is|and|to|for|so|that|which|by|with|on|at|as|or)\b)[A-Za-z]{2,}(?:[ /.'\-][A-Za-z]+){0,2})?"
 _START = r"(?<![\w{^_.\\/+\-*])"
+_SCALE = {"hundred": 2, "thousand": 3, "million": 6, "billion": 9, "trillion": 12}
+_SCALE_WORD = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s*(hundred|thousand|million|billion|trillion)\b|(?<![\w.])(\d+(?:\.\d+)?)k\b",
+    re.IGNORECASE,
+)
+_HEDGE = re.compile(
+    r"\b(?:don'?t know|do not know|not sure|unsure|no idea|can'?t (?:say|tell|determine)|cannot (?:say|tell|determine)"
+    r"|probably|possibly|perhaps|maybe|might be|could be|i guess|guessing|either)\b",
+    re.IGNORECASE,
+)
+_RETRACT_AFTER = re.compile(r"\s*(?:is|are|was)\s+(?:incorrect|wrong|false|not\s+(?:correct|right)|invalid)\b", re.IGNORECASE)
+_ADJACENT_BEFORE = re.compile(r"\d[ \t]+$")
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _LATEX_JOIN = re.compile(r"\\[,!;:]")
 _LATEX_NOISE = re.compile(
@@ -30,7 +44,7 @@ _LINE_END = re.compile(
     _START + r"(" + _TOKEN + r")\s*%?" + _UNITS + r"[\s.!*)\]}:]*$", re.MULTILINE
 )
 _ANSWER_TAG = re.compile(r"<answer>(.*?)</answer>", re.IGNORECASE | re.DOTALL)
-_HASHES = re.compile(r"####[ \t]*([^\n]*)")
+_HASHES = re.compile(r"####[ \t]*([^\n<]*)")
 _ANSWER_IS = re.compile(r"answer\s*(?:is\s*)?[:=]?[ \t]*((?:(?!answer\b)[^\n])*)", re.IGNORECASE)
 _RELATION = re.compile(r"(?:<|>|\\neq?|\\[lg]eq?|\\[lg]t|\\equiv|\u2260|\u2264|\u2265)\s*$")
 _LAST_EQUALS = re.compile(r"=\s*(" + _TOKEN + r")\s*%?(?=[^\d=]*$)")
@@ -44,7 +58,16 @@ _EQUALS = re.compile(r"=\s*(" + _TOKEN + r")\s*%?" + _NOT_AN_EXPRESSION)
 _SYMBOLIC = re.compile(r"[\\^_]|\d[A-Za-z]\b|\b[A-Za-z]\s*[-+*/=(]|[-+*/=]\s*[A-Za-z]\b|\(.*,.*\)")
 
 
+def _scale(match: re.Match) -> str:
+    number = match.group(1) or match.group(3)
+    power = 3 if match.group(3) else _SCALE[match.group(2).lower()]
+    value = Decimal(number).scaleb(power)
+    return format(value, "f").rstrip("0").rstrip(".") if "." in format(value, "f") else format(value, "f")
+
+
 def _clean(text: str) -> str:
+    text = text.replace("\u2212", "-")
+    text = _SCALE_WORD.sub(_scale, text)
     text = _LATEX_JOIN.sub("", text)
     text = text.replace("\\left", "").replace("\\right", "")
     text = text.replace("\\dfrac", "\\frac").replace("\\tfrac", "\\frac")
@@ -56,7 +79,7 @@ def _clean(text: str) -> str:
     return _THOUSANDS.sub("", text)
 
 
-def _last_boxed(text: str) -> str | None:
+def _last_boxed_span(text: str) -> tuple[str, int, int] | None:
     index = text.rfind("\\boxed")
     if index < 0:
         return None
@@ -70,8 +93,13 @@ def _last_boxed(text: str) -> str | None:
         elif text[position] == "}":
             depth -= 1
             if depth == 0:
-                return text[brace + 1 : position]
+                return text[brace + 1 : position], index, position + 1
     return None
+
+
+def _last_boxed(text: str) -> str | None:
+    span = _last_boxed_span(text)
+    return span[0] if span else None
 
 
 def _parse_pure(text: str) -> Fraction | None:
@@ -102,44 +130,61 @@ class _Extracted:
         self.non_numeric = non_numeric
 
 
-def _extract(text: str) -> _Extracted | None:
-    boxed = _last_boxed(text)
-    if boxed is not None:
-        content = _clean(boxed).strip()
-        return _Extracted(content, _parse_pure(content), True)
-    text = _clean(text)
-    tags = _ANSWER_TAG.findall(text)
-    if tags:
-        content = re.sub(r"^#{2,}\s*", "", tags[-1].strip())
-        return _Extracted(content, _parse_pure(content), True)
-    hashes = _HASHES.findall(text)
-    if hashes:
-        content = hashes[-1].strip()
-        return _Extracted(content, _parse_pure(content), True)
+def _line_of(text: str, position: int) -> str:
+    start = text.rfind("\n", 0, position) + 1
+    end = text.find("\n", position)
+    return text[start : end if end >= 0 else len(text)]
+
+
+def _hedged(text: str, start: int, end: int) -> bool:
+    return bool(_HEDGE.search(_line_of(text, start)) or _RETRACT_AFTER.match(text, end))
+
+
+def _unsure(raw: str) -> _Extracted:
+    return _Extracted(raw.strip(), None, True)
+
+
+def _from_answer_phrase(text: str) -> _Extracted | None:
     for marker in reversed(list(_ANSWER_IS.finditer(text))):
         content = marker.group(1)
         explicit = text[max(0, marker.start() - 6) : marker.start()].lower() == "final "
+        hedged_line = bool(_HEDGE.search(_line_of(text, marker.start())))
         value = _parse_pure(content)
         if value is None:
             lead = _LEADING.match(content)
             if lead is not None:
-                if _AMBIGUOUS_AFTER.match(content, lead.end(1)):
-                    return _Extracted(content.strip(), None, True)
+                if _AMBIGUOUS_AFTER.match(content, lead.end(1)) or _RETRACT_AFTER.match(content, lead.end(1)):
+                    return _unsure(content)
                 value = _parse_pure(lead.group(1))
                 content = lead.group(1)
         if value is None and explicit and not _EXPR_IN_LINE.search(content):
             first = re.search(_START + r"(" + _TOKEN + r")", content)
             if first is not None:
-                if _AMBIGUOUS_AFTER.match(content, first.end(1)):
-                    return _Extracted(content.strip(), None, True)
+                if _AMBIGUOUS_AFTER.match(content, first.end(1)) or _RETRACT_AFTER.match(content, first.end(1)):
+                    return _unsure(content)
                 value = _parse_pure(first.group(1))
                 content = first.group(1)
         if value is not None:
+            if hedged_line:
+                return _unsure(content)
             return _Extracted(content.strip(), value)
+    return None
+
+
+def _unmarked(text: str) -> _Extracted | None:
+    found = _from_answer_phrase(text)
+    if found is not None:
+        return found
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if lines and _CONCLUDING.match(lines[-1]) and not _EXPR_IN_LINE.search(lines[-1]):
         found_numbers = list(re.finditer(_START + r"(" + _TOKEN + r")", lines[-1]))
-        if len(found_numbers) == 1 and not _RELATION.search(lines[-1][: found_numbers[0].start()]) and not _NEGATION.search(lines[-1][max(0, found_numbers[0].start() - 14) : found_numbers[0].start()]):
+        if (
+            len(found_numbers) == 1
+            and not _RELATION.search(lines[-1][: found_numbers[0].start()])
+            and not _NEGATION.search(lines[-1][max(0, found_numbers[0].start() - 14) : found_numbers[0].start()])
+            and not _HEDGE.search(lines[-1])
+            and not _RETRACT_AFTER.match(lines[-1], found_numbers[0].end())
+        ):
             numbers = [found_numbers[0].group(1)]
             value = _parse_pure(numbers[0])
             if value is not None:
@@ -149,20 +194,48 @@ def _extract(text: str) -> _Extracted | None:
         if last_equals and not _RELATION.search(lines[-1][: last_equals[-1].start()]):
             value = _parse_token(last_equals[-1].group(1))
             if value is not None:
+                if _HEDGE.search(lines[-1]):
+                    return _unsure(last_equals[-1].group(1))
                 return _Extracted(last_equals[-1].group(1).strip(), value)
     for pattern in (_LINE_END, _EQUALS):
         for match in reversed(list(pattern.finditer(text))):
             before = text[max(0, match.start() - 14) : match.start()]
             if _RELATION.search(before) or _NEGATION.search(before):
                 continue
-            if _ALTERNATIVE.search(before):
-                return _Extracted(match.group(1).strip(), None, True)
+            if _ALTERNATIVE.search(before) or _ADJACENT_BEFORE.search(before):
+                return _unsure(match.group(1))
+            if _hedged(text, match.start(), match.end(1)):
+                return _unsure(match.group(1))
             token = match.group(1).strip()
             value = _parse_token(token)
             if value is not None:
                 return _Extracted(token, value)
             break
     return None
+
+
+def _extract(text: str) -> _Extracted | None:
+    markers: list[tuple[int, str, str, int]] = []
+    span = _last_boxed_span(text)
+    if span is not None:
+        markers.append((span[1], "boxed", span[0], span[2]))
+    tags = list(_ANSWER_TAG.finditer(text))
+    if tags:
+        markers.append((tags[-1].start(), "tag", tags[-1].group(1), tags[-1].end()))
+    hashes = list(_HASHES.finditer(text))
+    if hashes:
+        markers.append((hashes[-1].start(), "hash", hashes[-1].group(1), hashes[-1].end()))
+    if not markers:
+        return _unmarked(_clean(text))
+    _, kind, content, end = max(markers)
+    content = _clean(content).strip()
+    if kind == "tag":
+        content = re.sub(r"^#{2,}\s*", "", content)
+    marked = _Extracted(content, _parse_pure(content), True)
+    later = _from_answer_phrase(_clean(text[end:]))
+    if later is not None:
+        return later
+    return marked
 
 
 def _extract_reference(text: str) -> tuple[_Extracted | None, bool]:
@@ -187,26 +260,34 @@ def _extract_reference(text: str) -> tuple[_Extracted | None, bool]:
 
 class MathVerifier(BaseVerifier):
     id = "math_verifier"
-    version = "0.3.0"
+    version = PACKAGE_VERSION
     threshold = 1.0
 
     def __init__(
         self,
-        rel_tol: float = 1e-9,
+        rel_tol: float = 1e-6,
         abs_tol: float = 0.0,
         partial_credit: bool = False,
         symbolic: bool = False,
+        reference_from_prompt: bool = False,
     ) -> None:
         if rel_tol < 0 or abs_tol < 0:
             raise ValueError("tolerances must not be negative")
         self.partial_credit = partial_credit
         self.symbolic = symbolic
+        self.reference_from_prompt = reference_from_prompt
         self.rel_tol = Fraction(str(rel_tol))
         self.abs_tol = Fraction(str(abs_tol))
+
+    @property
+    def uses_expected(self) -> bool:
+        return not self.reference_from_prompt
 
     def _equal(self, expected: Fraction, got: Fraction) -> bool:
         if expected == got:
             return True
+        if expected.denominator == 1 and got.denominator == 1:
+            return False
         allowed = max(self.rel_tol * max(abs(expected), abs(got)), self.abs_tol)
         return abs(expected - got) <= allowed
 
@@ -232,8 +313,22 @@ class MathVerifier(BaseVerifier):
     def verify(self, prompt: str, completion: str, expected=None) -> VerifyResult:
         if expected is not None:
             reference, unsupported = _extract_reference(str(expected))
-        else:
+        elif self.reference_from_prompt:
             reference, unsupported = _extract(prompt), False
+        else:
+            return VerifyResult(
+                score=0.0,
+                passed=False,
+                diagnosis=Diagnosis(
+                    summary="no reference answer was given",
+                    mismatch_type="no_reference",
+                    evidence=[
+                        "pass expected=..., or create MathVerifier(reference_from_prompt=True) "
+                        "if the prompt itself ends with the reference answer"
+                    ],
+                    confidence=1.0,
+                ),
+            )
         if self.symbolic and expected is not None and (unsupported or reference is None):
             return self._verify_symbolic(completion, expected)
         if unsupported:

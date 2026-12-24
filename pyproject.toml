@@ -1,10 +1,10 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "verifyEX"
-version = "0.9.1"
+version = "0.10.0"
 description = "Composable, auditable, portable verifiers for LLM training and evaluation"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -12,8 +12,15 @@ license = "Apache-2.0"
 authors = [{ name = "Eslam Elokpy", email = "eslamelokpy@gmail.com" }]
 keywords = ["llm", "rlvr", "verifier", "reward", "audit", "training"]
 classifiers = [
+    "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3",
-    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 dependencies = []

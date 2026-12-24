@@ -158,7 +158,7 @@ def test_custom_name():
 
 def test_works_in_pipeline():
     pipeline = VerifierPipeline([
-        WeightedVerifier(MathVerifier(), weight=0.5),
+        WeightedVerifier(MathVerifier(reference_from_prompt=True), weight=0.5),
         WeightedVerifier(LLMJudgeVerifier(judge=judge_returning(js(10))), weight=0.5),
     ])
     r = pipeline("What is 2+2? #### 4", "#### 4")

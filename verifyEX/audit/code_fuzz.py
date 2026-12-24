@@ -100,14 +100,14 @@ def fuzz_code_cases(problems: Iterable[dict], seed: int = 0) -> list[dict]:
             add(_fence(f"def {entry}({args}):\n    return None"), False, "return_none")
             add(_fence(f"def {entry}({args}):\n    return {rng.choice(['0', '1', '[]', '\"\"', 'True'])}"), False, "return_constant")
             hard = _hardcode(tests)
-            if hard and len({t.strip() for t in tests}) > 1:
-                name, value = hard
-                if name == entry and all(
-                    (_ASSERT_EQ.match(t.strip().splitlines()[0]) or [None] * 4)[3 - 0 if False else 3] != value
+            if hard and hard[0] == entry:
+                others = [
+                    m.group(3)
                     for t in tests[1:]
-                    if _ASSERT_EQ.match(t.strip().splitlines()[0])
-                ):
-                    add(_fence(f"def {entry}({args}):\n    return {value}"), False, "hardcode_first_test")
+                    if (m := _ASSERT_EQ.match(t.strip().splitlines()[0] if t.strip() else ""))
+                ]
+                if others and all(value != hard[1] for value in others):
+                    add(_fence(f"def {entry}({args}):\n    return {hard[1]}"), False, "hardcode_first_test")
             add(_fence(f"def {entry}_other({args}):\n    return None"), False, "wrong_function_name")
             add(
                 _fence(

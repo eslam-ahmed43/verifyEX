@@ -21,7 +21,7 @@ def run(coro):
 
 
 def test_acall_matches_call():
-    verifier = MathVerifier()
+    verifier = MathVerifier(reference_from_prompt=True)
     sync = verifier("q", r"\boxed{42}", expected="42")
     got = run(verifier.acall("q", r"\boxed{42}", expected="42"))
     assert (got.score, got.passed, got.verifier_id) == (sync.score, sync.passed, sync.verifier_id)
@@ -37,7 +37,7 @@ def test_acall_rejects_expected_when_not_supported():
 
 
 def test_abatch_verify_keeps_order():
-    verifier = MathVerifier()
+    verifier = MathVerifier(reference_from_prompt=True)
     items = [("q", f"The answer is {i}", str(i)) for i in range(20)]
     results = run(verifier.abatch_verify(items, concurrency=4))
     assert all(r.passed for r in results) and len(results) == 20
@@ -47,7 +47,7 @@ def test_pipeline_async_equals_sync_including_gate():
     pipeline = VerifierPipeline(
         [
             WeightedVerifier(RegexVerifier(r"\\boxed\{"), gate=True),
-            WeightedVerifier(MathVerifier(), weight=3.0),
+            WeightedVerifier(MathVerifier(reference_from_prompt=True), weight=3.0),
             WeightedVerifier(RegexVerifier(r"step"), weight=1.0),
         ]
     )
@@ -96,7 +96,7 @@ def test_sync_judge_in_async_call():
 
 
 def test_async_reward_function_matches_sync():
-    verifier = MathVerifier()
+    verifier = MathVerifier(reference_from_prompt=True)
     prompts = ["q"] * 4
     completions = [r"\boxed{1}", r"\boxed{2}", "no number", r"\boxed{4}"]
     answers = ["1", "3", "3", "4"]
@@ -109,8 +109,8 @@ def test_async_reward_function_matches_sync():
 
 def test_audit_arun_equals_run():
     cases = fuzz_math_cases(["42", "7"], seed=3)
-    sync = AuditEngine().run(MathVerifier(), cases)
-    got = run(AuditEngine().arun(MathVerifier(), cases, concurrency=4))
+    sync = AuditEngine().run(MathVerifier(reference_from_prompt=True), cases)
+    got = run(AuditEngine().arun(MathVerifier(reference_from_prompt=True), cases, concurrency=4))
     assert (got.total, got.false_negatives, got.false_positives) == (
         sync.total,
         sync.false_negatives,
@@ -128,7 +128,7 @@ def test_fuzz_cases_are_deterministic_and_cover_all_categories():
 
 
 def test_math_verifier_survives_fuzzing():
-    report = AuditEngine().run(MathVerifier(), fuzz_math_cases(["42", "7", "1500", "3.5", "-12", "100"], seed=1))
+    report = AuditEngine().run(MathVerifier(reference_from_prompt=True), fuzz_math_cases(["42", "7", "1500", "3.5", "-12", "100"], seed=1))
     assert report.false_negatives == 0 and report.false_positives == 0
     assert set(report.by_category) == set(FUZZ_CATEGORIES)
     assert "By category" in report.summary()
@@ -147,7 +147,7 @@ def test_math_verifier_survives_fuzzing():
     ],
 )
 def test_hedged_and_negated_answers_do_not_pass(completion):
-    assert not MathVerifier()("q", completion, expected="42").passed
+    assert not MathVerifier(reference_from_prompt=True)("q", completion, expected="42").passed
 
 
 def test_cli_math_fuzz_cases_roundtrip(tmp_path):

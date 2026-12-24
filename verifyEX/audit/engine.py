@@ -75,6 +75,16 @@ class AuditReport:
         ]
         if self.balanced_accuracy is not None:
             lines.append(f"Balanced accuracy     : {self.balanced_accuracy:.4f}")
+        if self.total and not self.should_fail_count:
+            lines.append(
+                "Warning: no should-fail cases, so false positives cannot be measured "
+                "(a verifier that accepts everything would score 1.0 here)"
+            )
+        elif self.total and not self.should_pass_count:
+            lines.append(
+                "Warning: no should-pass cases, so false negatives cannot be measured "
+                "(a verifier that rejects everything would score 1.0 here)"
+            )
         if self.should_pass_count:
             lines.append(
                 f"False negatives       : {self.false_negatives} of {self.should_pass_count} "
@@ -105,20 +115,36 @@ class AuditReport:
         return "\n".join(lines)
 
 
+def _label(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    raise ValueError(
+        f"should_pass must be True or False, got {value!r}; "
+        "a string such as 'false' is not accepted because it would silently be read as True"
+    )
+
+
+def _failed_to_run(error: BaseException) -> VerifyResult:
+    return VerifyResult.fail(
+        reason=f"the verifier raised {type(error).__name__}: {str(error)[:200]}",
+        mismatch_type="verifier_error",
+    )
+
+
 def _normalize_case(case: Any) -> tuple[str, str, bool, Any]:
     if isinstance(case, dict):
         return (
             str(case["prompt"]),
             str(case["completion"]),
-            bool(case.get("should_pass", True)),
+            _label(case.get("should_pass", True)),
             case.get("expected"),
         )
     if len(case) == 2:
         return str(case[0]), str(case[1]), True, None
     if len(case) == 3:
-        return str(case[0]), str(case[1]), bool(case[2]), None
+        return str(case[0]), str(case[1]), _label(case[2]), None
     if len(case) == 4:
-        return str(case[0]), str(case[1]), bool(case[2]), case[3]
+        return str(case[0]), str(case[1]), _label(case[2]), case[3]
     raise ValueError(
         "a case must be (prompt, completion), (prompt, completion, should_pass) "
         "or (prompt, completion, should_pass, expected)"
@@ -139,10 +165,12 @@ class AuditEngine:
         test_cases: Sequence[Any],
     ) -> AuditReport:
         cases = [_normalize_case(c) for c in test_cases]
-        results = [
-            verifier(p, c) if x is None else verifier(p, c, expected=x)
-            for p, c, _, x in cases
-        ]
+        results = []
+        for p, c, _, x in cases:
+            try:
+                results.append(verifier(p, c) if x is None else verifier(p, c, expected=x))
+            except Exception as error:
+                results.append(_failed_to_run(error))
         return self._report(verifier, cases, results, _categories(test_cases))
 
     async def arun(
@@ -152,9 +180,13 @@ class AuditEngine:
         concurrency: int = 8,
     ) -> AuditReport:
         cases = [_normalize_case(c) for c in test_cases]
-        results = await gather_limited(
-            [acall_any(verifier, p, c, x) for p, c, _, x in cases], concurrency
-        )
+        async def one(p, c, x):
+            try:
+                return await acall_any(verifier, p, c, x)
+            except Exception as error:
+                return _failed_to_run(error)
+
+        results = await gather_limited([one(p, c, x) for p, c, _, x in cases], concurrency)
         return self._report(verifier, cases, results, _categories(test_cases))
 
     def _report(self, verifier: Any, cases: list, results: list, categories: list | None = None) -> AuditReport:

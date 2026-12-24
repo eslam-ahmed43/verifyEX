@@ -5,10 +5,10 @@ import pytest
 from verifyEX.cli import main, split_target
 
 GOOD = [
-    {"prompt": "What is 2+2? #### 4", "completion": "#### 4"},
-    {"prompt": "What is 10*5? #### 50", "completion": "#### 50"},
+    {"prompt": "What is 2+2?", "completion": "#### 4", "expected": "4"},
+    {"prompt": "What is 10*5?", "completion": "#### 50", "expected": "50"},
 ]
-MIXED = GOOD + [{"prompt": "What is 100/4? #### 25", "completion": "The answer is 30"}]
+MIXED = GOOD + [{"prompt": "What is 100/4?", "completion": "The answer is 30", "expected": "25"}]
 
 CUSTOM = '''
 from verifyEX import BaseVerifier, VerifyResult
@@ -95,8 +95,9 @@ def test_bad_cases_exits(tmp_path):
 
 
 def test_verify_pass_and_fail(capsys):
-    assert main(["verify", "math", "--prompt", "What is 2+2? #### 4", "--completion", "#### 4"]) == 0
-    assert main(["verify", "math", "--prompt", "What is 2+2? #### 4", "--completion", "#### 5"]) == 1
+    assert main(["verify", "math", "--prompt", "What is 2+2?", "--completion", "#### 4", "--expected", "4"]) == 0
+    assert main(["verify", "math", "--prompt", "What is 2+2?", "--completion", "#### 5", "--expected", "4"]) == 1
+    assert main(["verify", "math", "--prompt", "What is 2+2? #### 4", "--completion", "#### 4"]) == 1
 
 
 def test_list_empty_registry(tmp_path, capsys):
@@ -108,7 +109,7 @@ def test_list_after_publish(tmp_path, capsys):
     from verifyEX import MathVerifier, VerifierRegistry
 
     reg = VerifierRegistry(tmp_path / "reg")
-    reg.publish(MathVerifier(), name="gsm8k", author="me", tags=["math"])
+    reg.publish(MathVerifier(reference_from_prompt=True), name="gsm8k", author="me", tags=["math"])
     main(["list", "--registry-dir", str(tmp_path / "reg")])
     assert "gsm8k" in capsys.readouterr().out
 
@@ -117,7 +118,7 @@ def test_registry_target(tmp_path):
     from verifyEX import MathVerifier, VerifierRegistry
 
     reg = VerifierRegistry(tmp_path / "reg")
-    reg.publish(MathVerifier(), name="gsm8k")
+    reg.publish(MathVerifier(reference_from_prompt=True), name="gsm8k")
     code = main(["audit", "gsm8k", "--cases", write_cases(tmp_path, GOOD),
                  "--registry-dir", str(tmp_path / "reg")])
     assert code == 0
@@ -138,7 +139,7 @@ def test_cases_command_writes_labeled_file(tmp_path, capsys):
     rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert any(r["should_pass"] for r in rows)
     assert any(not r["should_pass"] for r in rows)
-    assert all(set(r) == {"prompt", "completion", "should_pass"} for r in rows)
+    assert all(set(r) == {"prompt", "completion", "should_pass", "expected"} for r in rows)
 
 
 def test_cases_command_rejects_non_numbers():

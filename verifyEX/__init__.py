@@ -1,5 +1,4 @@
-from importlib.metadata import PackageNotFoundError, version as _version
-
+from .core.version import PACKAGE_VERSION
 from .core import VerifyResult, Diagnosis, BaseVerifier
 from .verifiers import (
     MathVerifier, CodeVerifier, LLMJudgeVerifier,
@@ -10,10 +9,7 @@ from .audit import AuditEngine, AuditReport
 from .registry import VerifierRegistry, RegistryEntry
 from .rewards import reward_function, async_reward_function
 
-try:
-    __version__ = _version("verifyEX")
-except PackageNotFoundError:
-    __version__ = "0+unknown"
+__version__ = PACKAGE_VERSION
 
 __all__ = [
     "__version__",

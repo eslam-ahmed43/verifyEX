@@ -3,7 +3,7 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Iterable
 
-Case = tuple[str, str, bool]
+Case = tuple[str, str, bool, str]
 
 
 def _plain(value: Decimal) -> str:
@@ -74,11 +74,11 @@ def math_cases(answers: Iterable[str]) -> list[Case]:
             answer = _plain(Decimal(str(raw).strip()))
         except InvalidOperation:
             raise ValueError(f"not a number: {raw!r}")
-        prompt = f"Compute the value. #### {answer}"
+        prompt = "Compute the value."
         for completion in equivalent_math_completions(answer):
-            cases.append((prompt, completion, True))
+            cases.append((prompt, completion, True, answer))
         for wrong in wrong_math_answers(answer):
             for template in ("{}", "The answer is {}.", "\\boxed{{{}}}", "<answer>{}</answer>", "\\( x = {} \\)", "The final answer is:\n\\[{}\\]"):
-                cases.append((prompt, template.format(wrong), False))
-        cases.append((prompt, "I cannot determine the result.", False))
+                cases.append((prompt, template.format(wrong), False, answer))
+        cases.append((prompt, "I cannot determine the result.", False, answer))
     return cases
