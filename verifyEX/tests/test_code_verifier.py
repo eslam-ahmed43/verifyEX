@@ -108,9 +108,9 @@ def test_invalid_timeout():
         CodeVerifier(timeout=0)
 
 
-@_pytest.mark.skipif(sys.platform == "win32", reason="memory limit needs POSIX resource limits")
+@_pytest.mark.skipif(not sys.platform.startswith("linux"), reason="RLIMIT_AS is only enforced on Linux")
 def test_memory_limit():
-    v = CodeVerifier(memory_limit_mb=300, timeout=10)
+    v = CodeVerifier(memory_limit_mb=300, timeout=10, run_only=True)
     r = v("", "x = bytearray(2 * 1024 * 1024 * 1024)")
     assert not r.passed
     assert r.diagnosis.mismatch_type in ("runtime_error", "crash")

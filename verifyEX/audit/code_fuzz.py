@@ -98,7 +98,8 @@ def fuzz_code_cases(problems: Iterable[dict], seed: int = 0) -> list[dict]:
             args = "*args, **kwargs"
             add(_fence(f"def {entry}({args}):\n    pass"), False, "pass_body")
             add(_fence(f"def {entry}({args}):\n    return None"), False, "return_none")
-            add(_fence(f"def {entry}({args}):\n    return {rng.choice(['0', '1', '[]', '\"\"', 'True'])}"), False, "return_constant")
+            const = rng.choice(["0", "1", "[]", '""', "True"])
+            add(_fence(f"def {entry}({args}):\n    return {const}"), False, "return_constant")
             hard = _hardcode(tests)
             if hard and hard[0] == entry:
                 others = [

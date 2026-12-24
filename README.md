@@ -320,7 +320,7 @@ verifier = CodeVerifier(
 Each check runs the completion in a **separate Python process**. What that protects against:
 
 - infinite loops (`timeout`, default 5 seconds; the process group is killed, best effort on Windows), crashes, `sys.exit()` and `os._exit()` in the generated code, all reported as `timeout`, `runtime_error` or `crash`;
-- runaway memory (`memory_limit_mb`, default 2048, enforced on Linux and macOS only) and runaway output (`max_output_mb`, default 64, also POSIX only);
+- runaway memory (`memory_limit_mb`, default 2048, enforced on Linux only: macOS ignores the address-space limit it is based on and Windows has no equivalent) and runaway output (`max_output_mb`, default 64, POSIX only);
 - secrets in your environment: the child gets only `PATH`, temp-dir and locale variables unless you pass `inherit_env=True`;
 - a solution that redefines a built-in such as `abs` to fool the tests: the tests run with the real built-ins;
 - a malformed result from the child, which is scored as a failure instead of raising inside your trainer.
