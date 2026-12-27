@@ -70,6 +70,8 @@ The reference answer is always passed as `expected`; training datasets keep it i
 - When an answer is stated more than once, the last explicit statement wins, whatever its format: `\boxed{42} ... the answer is 43` is read as 43.
 - Hedged or contradictory answers (`41 or 42`, `probably 41, maybe 42`, `42 is incorrect`, `I don't know. 42`) fail.
 - Scale words are converted (`5 million` is 5000000, so it does not match `5`) and the Unicode minus `−` counts as `-`.
+- A later correction (`Correction: 43`, `Actually ... 43`, `Wait, my mistake`) that gives a different final number makes the answer ambiguous, so it fails. A check that confirms the same number (`Wait, let me verify: 6 * 7 = 42`) still passes. Hedge words are matched on the line of the answer, so uncertainty stated on an earlier line does not count against a clearly stated final answer.
+- Scientific notation (`1e3`) is not parsed. Such an answer fails (`no_answer`) rather than being guessed.
 - Currency symbols and unit words are ignored, so `5 EUR` equals `$5` and `1 km` equals `1 m`. If units matter for your task, check them in another verifier.
 
 If the reference answer is not a plain number (`\sqrt{3}`, a tuple, an expression), it fails with `mismatch_type="unsupported_reference"` instead of guessing. For those, install the optional extra and opt in:
@@ -322,7 +324,7 @@ Each check runs the completion in a **separate Python process**. What that prote
 - infinite loops (`timeout`, default 5 seconds; the process group is killed, best effort on Windows), crashes, `sys.exit()` and `os._exit()` in the generated code, all reported as `timeout`, `runtime_error` or `crash`;
 - runaway memory (`memory_limit_mb`, default 2048, enforced on Linux only: macOS ignores the address-space limit it is based on and Windows has no equivalent) and runaway output (`max_output_mb`, default 64, POSIX only);
 - secrets in your environment: the child gets only `PATH`, temp-dir and locale variables unless you pass `inherit_env=True`;
-- a solution that redefines a built-in such as `abs` to fool the tests: the tests run with the real built-ins;
+- a solution that redefines or patches a built-in (`abs = ...`, `__builtins__['abs'] = ...`, `builtins.len = ...`) while it is loaded: the real built-ins are restored before the tests run. Code that patches them later, while a test is running, is the same in-process problem described below;
 - a malformed result from the child, which is scored as a failure instead of raising inside your trainer.
 
 What it does **not** protect against. This is process isolation, not a security sandbox:
@@ -344,7 +346,7 @@ Code is taken from fenced blocks tagged `python`, `py`, `Python`, `python3` or u
 
 #### Checked on real code and on labeled fuzz cases
 
-Greedy answers from three small models on HumanEval (164) and the MBPP full test split (500) (re-measured on 0.10.0 with the hardened runner), scored by `CodeVerifier` and by a plain "write a file and run it" harness that takes the first fenced block:
+Greedy answers from three small models on HumanEval (164) and the MBPP full test split (500) (re-measured on 0.10.2 with the hardened runner), scored by `CodeVerifier` and by a plain "write a file and run it" harness that takes the first fenced block:
 
 | Model | HumanEval verifyEX / plain | MBPP verifyEX / plain |
 |---|---|---|
@@ -501,7 +503,7 @@ Verifier-level findings do not depend on training luck. Running the verifier on 
 
 ## Checked against Math-Verify on real model answers
 
-Greedy answers from three open models on GSM8K test (1319 problems) and MATH-500, scored by `MathVerifier` (re-measured on 0.10.0, math-verify 0.9.0) and by Hugging Face Math-Verify. "Naive" is an exact match on the last `\boxed{}`. For MATH-500, verifyEX was run with `symbolic=True` (numeric-only in brackets).
+Greedy answers from three open models on GSM8K test (1319 problems) and MATH-500, scored by `MathVerifier` (re-measured on 0.10.2, math-verify 0.9.0) and by Hugging Face Math-Verify. "Naive" is an exact match on the last `\boxed{}`. For MATH-500, verifyEX was run with `symbolic=True` (numeric-only in brackets).
 
 | Model | Data | verifyEX | Math-Verify | Naive |
 |---|---|---|---|---|
@@ -517,7 +519,7 @@ Greedy answers from three open models on GSM8K test (1319 problems) and MATH-500
 
 What this says: the two verifiers agree to within about a point on every row, and both are far above exact matching (SmolLM2 writes its answers as sentences, where exact matching finds 13%). The first run of this audit (0.8.3) found real bugs, fixed in 0.8.4 to 0.8.6: percentages, `\$` inside `$\boxed{}$`, units, `\frac12`, answers written as a final sentence, numbers after `\neq` or `>`, and false passes on non-numeric references such as `\frac{16}{27}` versus `\frac{2}{27}`. Between the two verifiers the remaining disagreements were a handful per run when I read them, in both directions. Expression answers (roots, tuples, matrices, text) are checked by the optional Math-Verify backend, not by verifyEX's own code.
 
-Limits: one model per family, greedy decoding, only the disagreements were read, not every answer. A pass rate close to Math-Verify's means the two agree, not that either is always right. The same nine runs were repeated on 0.10.0 after the extraction rewrite: every pass rate is unchanged from 0.9.0 (the table above is that run). The remaining disagreements are a handful per run, in both directions: verifyEX sometimes takes the last number of a sentence that is not the answer (for example `$80` in a change-making problem) and sometimes accepts a final sentence that Math-Verify cannot parse.
+Limits: one model per family, greedy decoding, only the disagreements were read, not every answer. A pass rate close to Math-Verify's means the two agree, not that either is always right. The same nine runs were repeated on 0.10.2 after the extraction rewrite and the correction rules: every pass rate is unchanged from 0.9.0 (the table above is that run). The remaining disagreements are a handful per run, in both directions: verifyEX sometimes takes the last number of a sentence that is not the answer (for example `$80` in a change-making problem) and sometimes accepts a final sentence that Math-Verify cannot parse.
 
 ## The same test on real GSM8K problems
 

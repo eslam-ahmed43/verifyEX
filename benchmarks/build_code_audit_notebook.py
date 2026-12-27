@@ -14,7 +14,7 @@ Questions:
 3. On the real problems, how does `CodeVerifier` do against labeled fuzz cases (wrong code, reward hacks, formatting variants)?
 
 Data: HumanEval (164) and MBPP full test split (500). Models: Qwen2.5-1.5B/3B-Instruct, SmolLM2-1.7B-Instruct, greedy decoding.
-Run with Save Version > Save & Run All (Commit). GPU T4 x2, Internet on, and add the dataset that holds the verifyEX 0.10.0 wheel with Add Input.
+Run with Save Version > Save & Run All (Commit). GPU T4 x2, Internet on, and add the dataset that holds the verifyEX 0.10.2 wheel with Add Input.
 `CodeVerifier` is not a sandbox. Model code runs in a subprocess on this Kaggle machine; do not use it on untrusted code elsewhere.
 """))
 cells.append(code(r"""
@@ -27,10 +27,10 @@ CASES_PER_DIRECTION = 10
 FUZZ_PROBLEMS_PER_DATASET = 100
 
 import glob, os, subprocess, sys, shutil
-WHEELS = sorted(glob.glob("/kaggle/input/**/verifyex-0.10.0-py3-none-any.whl", recursive=True))
+WHEELS = sorted(glob.glob("/kaggle/input/**/verifyex-0.10.2-py3-none-any.whl", recursive=True))
 print("wheel found:", WHEELS)
 if not WHEELS:
-    raise SystemExit("verifyex-0.10.0 wheel not found under /kaggle/input: add the uploaded dataset with Add Input, then run again")
+    raise SystemExit("verifyex-0.10.2 wheel not found under /kaggle/input: add the uploaded dataset with Add Input, then run again")
 subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "--no-cache-dir", WHEELS[0], "datasets"])
 
 import json, re, time, tempfile, importlib.metadata as md
@@ -43,7 +43,7 @@ for src in glob.glob("/kaggle/input/**/gens_code_*.json", recursive=True):
         shutil.copy(src, dst)
         print("reusing saved generations:", os.path.basename(src))
 print("verifyEX", md.version("verifyEX"), "| device", DEVICE, "| gpus", torch.cuda.device_count())
-assert md.version("verifyEX") == "0.10.0", "wrong verifyEX version installed"
+assert md.version("verifyEX") == "0.10.2", "wrong verifyEX version installed"
 """))
 cells.append(code(r"""
 from datasets import load_dataset
@@ -260,5 +260,5 @@ cells.append(md(r"""
 - Send the full printed output of the notebook.
 """))
 nb = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
-json.dump(nb, open("real_audit_code_v0100.ipynb", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+json.dump(nb, open("real_audit_code_v0102.ipynb", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("ok")

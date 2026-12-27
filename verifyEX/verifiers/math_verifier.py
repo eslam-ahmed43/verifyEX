@@ -20,7 +20,11 @@ _SCALE_WORD = re.compile(
 )
 _HEDGE = re.compile(
     r"\b(?:don'?t know|do not know|not sure|unsure|no idea|can'?t (?:say|tell|determine)|cannot (?:say|tell|determine)"
-    r"|probably|possibly|perhaps|maybe|might be|could be|i guess|guessing|either)\b",
+    r"|probably|possibly|perhaps|maybe|might be|might plausibly|could be|plausibly|likely|i guess|guessing|either)\b",
+    re.IGNORECASE,
+)
+_CORRECTION = re.compile(
+    r"\b(?:correction|actually|wait|oops|on second thought|i made a mistake|my mistake|i mean|scratch that|let me (?:re-?do|recompute|recalculate)|after (?:re-?checking|recalculating|rechecking))\b",
     re.IGNORECASE,
 )
 _RETRACT_AFTER = re.compile(r"\s*(?:is|are|was)\s+(?:incorrect|wrong|false|not\s+(?:correct|right)|invalid)\b", re.IGNORECASE)
@@ -226,15 +230,32 @@ def _extract(text: str) -> _Extracted | None:
     if hashes:
         markers.append((hashes[-1].start(), "hash", hashes[-1].group(1), hashes[-1].end()))
     if not markers:
-        return _unmarked(_clean(text))
+        cleaned = _clean(text)
+        found = _unmarked(cleaned)
+        cues = list(_CORRECTION.finditer(cleaned))
+        if found is not None and found.value is not None and cues:
+            numbers = re.findall(_TOKEN, cleaned[cues[-1].end():])
+            if numbers:
+                last = _parse_token(numbers[-1].strip())
+                if last is None or last != found.value:
+                    return _unsure(found.raw or "")
+        return found
     _, kind, content, end = max(markers)
     content = _clean(content).strip()
     if kind == "tag":
         content = re.sub(r"^#{2,}\s*", "", content)
     marked = _Extracted(content, _parse_pure(content), True)
-    later = _from_answer_phrase(_clean(text[end:]))
+    tail = _clean(text[end:])
+    later = _from_answer_phrase(tail)
     if later is not None:
         return later
+    cue = _CORRECTION.search(tail)
+    if cue is not None:
+        numbers = re.findall(_TOKEN, tail[cue.end():])
+        if numbers:
+            last = _parse_token(numbers[-1].strip())
+            if last is None or marked.value is None or last != marked.value:
+                return _unsure(content)
     return marked
 
 

@@ -39,6 +39,17 @@ def main():
         _limit_memory(payload["memory_limit_mb"])
     _limit_output(payload.get("max_output_mb") or 64)
 
+    pristine = dict(builtins.__dict__)
+
+    def restore_builtins():
+        current = builtins.__dict__
+        for name in list(current):
+            if name not in pristine:
+                del current[name]
+        for name, value in pristine.items():
+            if current.get(name, None) is not value:
+                current[name] = value
+
     setup = payload.get("setup") or ""
     sink = open(os.devnull, "w")
     namespace = {}
@@ -58,6 +69,7 @@ def main():
     except BaseException as exc:
         emit({"status": "runtime_error", "error": f"{type(exc).__name__}: {exc}"})
 
+    restore_builtins()
     builtin_names = set(dir(builtins))
     namespace = {
         name: value

@@ -103,3 +103,13 @@ def test_constructor_accepts_assert_strings_and_rejects_junk():
         CodeVerifier([1, 2, 3])
     with pytest.raises(ValueError):
         CodeVerifier([("a", "b", "c")])
+
+
+def test_patching_builtins_in_the_solution_does_not_leak_into_the_tests():
+    from verifyEX import CodeVerifier
+    mutate = "```python\n__builtins__['abs'] = lambda x: 999\ndef answer():\n    return abs(-1)\n```"
+    assert not CodeVerifier(["assert answer() == 999"])("q", mutate).passed
+    module = "```python\nimport builtins\nbuiltins.len = lambda x: 3\n```"
+    assert not CodeVerifier(["assert len([1, 2]) == 3"])("q", module).passed
+    honest = "```python\ndef answer():\n    return abs(-1)\n```"
+    assert CodeVerifier(["assert answer() == 1"])("q", honest).passed

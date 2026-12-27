@@ -221,3 +221,31 @@ def test_cli_audit_keeps_categories(tmp_path, capsys):
     )
     main(["audit", "math", "--cases", str(cases)])
     assert "plain" in capsys.readouterr().out
+
+
+import pytest as _pytest
+
+
+@_pytest.mark.parametrize("completion", [
+    "\\boxed{42}\nCorrection: 43",
+    "The answer is 42.\nActually, after recalculating, 43.",
+    "The answer might plausibly be 42.",
+    "\\boxed{42}\nOops, my mistake. It is 43.",
+])
+def test_unmarked_corrections_and_new_hedges_do_not_pass_the_first_answer(completion):
+    from verifyEX import MathVerifier
+    assert not MathVerifier()("q", completion, "42").passed
+
+
+@_pytest.mark.parametrize("completion", [
+    "\\boxed{42}\nWait, let me verify: 6 * 7 = 42.",
+    "The answer is 42.\nActually, 6 * 7 = 42, so that is right.",
+])
+def test_a_check_that_confirms_the_answer_still_passes(completion):
+    from verifyEX import MathVerifier
+    assert MathVerifier()("q", completion, "42").passed
+
+
+def test_scientific_notation_fails_closed():
+    from verifyEX import MathVerifier
+    assert not MathVerifier()("q", "\\boxed{1e3}", "1000").passed
