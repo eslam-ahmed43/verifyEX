@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 from decimal import Decimal
 from fractions import Fraction
@@ -126,12 +127,16 @@ def _parse_token(token: str) -> Fraction | None:
 
 
 class _Extracted:
-    __slots__ = ("raw", "value", "non_numeric")
+    __slots__ = ("raw", "value", "non_numeric", "unsure", "source")
 
-    def __init__(self, raw: str | None, value: Fraction | None, non_numeric: bool = False) -> None:
+    def __init__(
+        self, raw: str | None, value: Fraction | None, non_numeric: bool = False, unsure: bool = False
+    ) -> None:
         self.raw = raw
         self.value = value
         self.non_numeric = non_numeric
+        self.unsure = unsure
+        self.source: str | None = None
 
 
 def _line_of(text: str, position: int) -> str:
@@ -144,8 +149,29 @@ def _hedged(text: str, start: int, end: int) -> bool:
     return bool(_HEDGE.search(_line_of(text, start)) or _RETRACT_AFTER.match(text, end))
 
 
+_SUFFIX_DOUBT = re.compile(
+    r"\s*[.,;]?\s*(?:but\s+)?(?:(?:that|this|it)\s+(?:is|was|may be|might be|could be)\s+(?:wrong|incorrect)"
+    r"|(?:i\s+)?(?:might|may|could)\s+be\s+wrong|i(?:'m| am)\s+not\s+sure|i\s+guess|unsure)",
+    re.IGNORECASE,
+)
+_PREFIX_ALT = re.compile(r"(?:\bor|\bvs\.?|\bversus|,|/|;)\s*$", re.IGNORECASE)
+
+
+def _marker_doubtful(text: str, start: int, end: int) -> bool:
+    """A hedge, negation, alternative or retraction attached to the marked answer's own sentence."""
+    before = text[:start]
+    cut = max(before.rfind("\n"), before.rfind(". "), before.rfind("? "), before.rfind("! "))
+    prefix = before[cut + 1 :]
+    suffix = text[end : end + 90]
+    if _HEDGE.search(prefix) or _NEGATION.search(prefix):
+        return True
+    if _PREFIX_ALT.search(prefix) and re.search(r"\\boxed|\d", prefix):
+        return True
+    return bool(_RETRACT_AFTER.match(suffix) or _SUFFIX_DOUBT.match(suffix))
+
+
 def _unsure(raw: str) -> _Extracted:
-    return _Extracted(raw.strip(), None, True)
+    return _Extracted(raw.strip(), None, True, True)
 
 
 def _from_answer_phrase(text: str) -> _Extracted | None:
@@ -240,11 +266,15 @@ def _extract(text: str) -> _Extracted | None:
                 if last is None or last != found.value:
                     return _unsure(found.raw or "")
         return found
-    _, kind, content, end = max(markers)
+    position, kind, content, end = max(markers)
+    if _marker_doubtful(text, position, end):
+        return _unsure(_clean(content))
+    original = content
     content = _clean(content).strip()
     if kind == "tag":
         content = re.sub(r"^#{2,}\s*", "", content)
     marked = _Extracted(content, _parse_pure(content), True)
+    marked.source = original
     tail = _clean(text[end:])
     later = _from_answer_phrase(tail)
     if later is not None:
@@ -312,7 +342,7 @@ class MathVerifier(BaseVerifier):
         allowed = max(self.rel_tol * max(abs(expected), abs(got)), self.abs_tol)
         return abs(expected - got) <= allowed
 
-    def _verify_symbolic(self, completion: str, expected) -> VerifyResult:
+    def _verify_symbolic(self, completion: str, expected, found: _Extracted | None) -> VerifyResult:
         try:
             from math_verify import parse, verify
         except ImportError as exc:
@@ -320,9 +350,45 @@ class MathVerifier(BaseVerifier):
                 "symbolic=True needs the optional extra: pip install 'verifyEX[math]'"
             ) from exc
         text = str(expected).strip()
-        gold = parse(text if "$" in text else f"${text}$")
-        answer = parse(completion)
-        if verify(gold, answer):
+        if found is not None and found.unsure:
+            return VerifyResult(
+                score=0.0,
+                passed=False,
+                diagnosis=Diagnosis(
+                    summary="final answer is hedged, retracted or ambiguous",
+                    expected=text[:80],
+                    got=(found.raw or "")[:80],
+                    mismatch_type="ambiguous_answer",
+                    evidence=["symbolic mode keeps the hedge and correction guards of the numeric path"],
+                    confidence=0.9,
+                ),
+            )
+        if found is None or not (found.source or found.raw):
+            return VerifyResult(
+                score=0.0,
+                passed=False,
+                diagnosis=Diagnosis(
+                    summary="no marked final answer",
+                    expected=text[:80],
+                    mismatch_type="no_answer",
+                    evidence=["put the final answer in \\boxed{}, <answer> tags or after ####"],
+                    confidence=0.9,
+                ),
+            )
+        parse_kw: dict = {}
+        verify_kw: dict = {}
+        if os.name != "posix":
+            parse_kw = {"parsing_timeout": None}
+            verify_kw = {"timeout_seconds": None}
+        try:
+            gold = parse(text if "$" in text else f"${text}$", **parse_kw)
+            answer = parse(f"\\boxed{{{found.source or found.raw}}}", **parse_kw)
+            matched = verify(gold, answer, **verify_kw)
+        except TypeError:
+            gold = parse(text if "$" in text else f"${text}$")
+            answer = parse(f"\\boxed{{{found.source or found.raw}}}")
+            matched = verify(gold, answer)
+        if matched:
             return VerifyResult.ok(score=1.0, reason="symbolically equivalent")
         return VerifyResult.fail(
             reason="symbolic mismatch",
@@ -350,11 +416,13 @@ class MathVerifier(BaseVerifier):
                     confidence=1.0,
                 ),
             )
-        if self.symbolic and expected is not None and (unsupported or reference is None):
-            return self._verify_symbolic(completion, expected)
+        if self.symbolic and expected is not None:
+            found_any = _extract(completion)
+            numeric_ref = reference is not None and reference.value is not None and not unsupported
+            numeric_got = found_any is not None and found_any.value is not None
+            if (found_any is not None and found_any.unsure) or not (numeric_ref and numeric_got):
+                return self._verify_symbolic(completion, expected, found_any)
         if unsupported:
-            if self.symbolic:
-                return self._verify_symbolic(completion, expected)
             return VerifyResult(
                 score=0.0,
                 passed=False,

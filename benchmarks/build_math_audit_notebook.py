@@ -26,10 +26,10 @@ MAX_NEW_MATH = 768
 CASES_PER_DIRECTION = 12
 
 import glob, os, subprocess, sys, shutil
-WHEELS = sorted(glob.glob("/kaggle/input/**/verifyex-0.10.2-py3-none-any.whl", recursive=True))
+WHEELS = sorted(glob.glob("/kaggle/input/**/verifyex-0.11.0-py3-none-any.whl", recursive=True))
 print("wheel found:", WHEELS)
 if not WHEELS:
-    raise SystemExit("verifyex-0.10.2 wheel not found under /kaggle/input: add the uploaded dataset with Add Input, then run again")
+    raise SystemExit("verifyex-0.11.0 wheel not found under /kaggle/input: add the uploaded dataset with Add Input, then run again")
 subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", "--no-cache-dir", WHEELS[0], "math-verify[antlr4_13_2]", "datasets"])
 import json, re, time, importlib.metadata as md
 import torch
@@ -40,7 +40,7 @@ for src in glob.glob("/kaggle/input/**/gens_*.json", recursive=True):
     if not os.path.exists(dst):
         shutil.copy(src, dst)
         print("reusing saved generations:", os.path.basename(src))
-assert md.version("verifyEX") == "0.10.2", "wrong verifyEX version installed"
+assert md.version("verifyEX") == "0.11.0", "wrong verifyEX version installed"
 print("verifyEX", md.version("verifyEX"), "| math-verify", md.version("math-verify"), "| device", DEVICE,
       "| gpus", torch.cuda.device_count())
 '''))
@@ -201,5 +201,5 @@ cells.append(md(r'''
 - Send the full printed output of the notebook.
 '''))
 nb = {"cells": cells, "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}, "language_info": {"name": "python"}}, "nbformat": 4, "nbformat_minor": 5}
-json.dump(nb, open("real_audit_math_v0102.ipynb", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+json.dump(nb, open("real_audit_math_v0110.ipynb", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 print("ok")

@@ -30,6 +30,23 @@ jobs:
       - name: Run tests
         run: python -m pytest verifyEX/tests/ -v
 
+  symbolic:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5.3.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install with the math extra
+        run: pip install -e ".[dev,math]"
+      - name: Run the symbolic tests
+        run: python -m pytest verifyEX/tests/test_symbolic_hybrid.py verifyEX/tests/test_real_audit_cases.py -v
+
   installed-package:
     runs-on: ubuntu-latest
     steps:

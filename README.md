@@ -82,6 +82,8 @@ v = MathVerifier(symbolic=True)
 v("q", r"\boxed{(b+2)(a+5)}", expected="(a+5)(b+2)").passed   # True
 ```
 
+`symbolic=True` keeps verifyEX's own answer selection (the latest marked answer wins; hedges, negations, alternatives and retractions fail) and hands only that one answer to Math-Verify for the equivalence check. Math-Verify on its own, given the raw completion, does not apply those guards (see the head-to-head below). On Windows, Math-Verify's own timeout would start a subprocess per call (and failed under pytest in testing), so verifyEX turns that timeout off there; a pathological expression can then run long, so keep `symbolic=True` for trusted-size answers on Windows or set your own limit. On Linux and macOS Math-Verify's 5-second signal timeout stays on. In symbolic mode the final answer must be marked (`\boxed{}`, an `<answer>` tag or `####`), and plain-number references still take the exact numeric path.
+
 `expected` is the reference answer for `MathVerifier`, a list of `(call, output)` pairs or `assert` statements for `CodeVerifier`, and the `{expected}` placeholder for `LLMJudgeVerifier`. Format verifiers (`RegexVerifier`, `JSONVerifier`, `TagFormatVerifier`) ignore it, so one pipeline can mix them. A verifier you write yourself receives it if `verify` accepts an `expected` argument.
 
 `passed` is always `score >= threshold`; a verifier that wants a different cut-off sets `threshold`, it cannot set `passed` directly.
@@ -543,13 +545,41 @@ What happened, from the logs:
 
 Limits, stated plainly: one model, one task, three seeds per arm, and a 500-problem test set (about 2 points of sampling noise on a single number). The gain from training with 0.8.6 alone (+3.8 points greedy) is small next to that noise per run, although it has the same sign in all three seeds. 0.6.0 is an old release of this same library, so the 0.6.0 arm shows that a verifier's mistakes change what a model learns. Against Math-Verify as the reward, verifyEX 0.8.6 matched it and did not beat it. Math-Verify is also imperfect, and it scores both arms the same way.
 
+### Two more models, one seed each
+
+The same experiment on Qwen2.5-0.5B-Instruct and SmolLM2-1.7B-Instruct (seed 1 only, same settings, greedy accuracy before to after, scored by Math-Verify on 500 test problems):
+
+| Model | verifyEX 0.6.0 as reward | verifyEX 0.8.6 as reward | Math-Verify as reward |
+|---|---|---|---|
+| Qwen2.5-0.5B | 45.2% to 44.2% | 45.2% to 50.0% | 45.2% to 45.4% |
+| SmolLM2-1.7B | 47.8% to 55.4% | 47.8% to 49.2% | 47.8% to 50.0% |
+
+What repeated on both models:
+- Before training, the 0.6.0 verifier failed 98% (Qwen 0.5B) and 90% (SmolLM2) of the answers Math-Verify marks correct. The 0.8.6 verifier failed 0% and 0.4%.
+- Under the 0.6.0 reward the model stopped writing `\boxed{}` (93% to 9% on Qwen 0.5B, 47% to 1% on SmolLM2), so an exact-match check on `\boxed{}` fell to 4% and 0.4%.
+
+What did not repeat: the drop in real accuracy. On SmolLM2 the 0.6.0 arm ended highest (55.4%), and on Qwen 0.5B the 0.8.6 arm ended 4.6 points above Math-Verify as the reward, which shows how large single-seed noise is here. With one seed and 500 problems these accuracy differences cannot be separated from noise. The safe reading is that a verifier that rejects most correct answers changes what the model learns (its output format), and that an audit shows this before any training; how much it costs in final accuracy depends on the model and is not established by these runs. The notebooks are in `benchmarks/results/gsm8k_grpo_other_models/`.
+
+## Head-to-head with Math-Verify on answer robustness
+
+A verifier is also judged by what it does with answers that are hedged, retracted or negated. `benchmarks/symbolic_cases.py` and `verifyex cases math-fuzz` generate labeled cases (`should_pass` says what a verifier must do), and `verifyex audit` scores any verifier on them. These cases were written by the verifyEX author, including the categories, so read them as a test of the behaviours listed here, not as a neutral benchmark. Math-Verify is a math-equivalence library and is not designed to arbitrate hedges; it was called the way a reward function usually calls it, `verify(parse(gold), parse(completion))`.
+
+| Case set | verifyEX (0.11.0) | Math-Verify alone |
+|---|---|---|
+| Numeric answers, 4 fuzz seeds (798 cases) | 0 false negatives, 0 false positives | 24 of 352 correct rejected, 162 of 446 wrong accepted |
+| Symbolic answers, equivalent forms and doubtful answers (223 cases, `symbolic=True`) | 0 of 93 correct rejected, 0 of 130 wrong accepted | 69 of 93 correct rejected, 12 of 130 wrong accepted |
+
+Where Math-Verify alone erred: hedged guesses (`41 or 42`), retractions (`wait, I made a mistake`), questions echoed back, negations (`the answer is not 42`), scale words, and a correction *to* the right answer (`\boxed{41} wait, ... \boxed{42}`), which it rejected in all 31 cases. Where verifyEX is weaker, and Math-Verify stronger: anything outside these categories, for example the breadth of LaTeX, sets and matrices it can parse; with `symbolic=True` verifyEX delegates that part to Math-Verify, so the combination is only as good as Math-Verify there. A held-out check of 20 extra phrasings written after the guards were tuned found 0 errors in either direction for verifyEX and 9 for Math-Verify alone. That is still a small author-written set; the production-style check is the audit notebooks in `benchmarks/`, which compare pass rates on real model answers.
+
+Version 0.11.0 also fixes a gap found while building this: a hedged or negated answer inside `\boxed{}` (`maybe \boxed{42}`, `not \boxed{42}`) used to pass on the numeric path; the guards now cover marked answers too.
+
 ## How it compares
 
 Several tools cover parts of this ground. This is a short, non-exhaustive description from their public documentation as of December 2026; I have not run all of them, so check before relying on it.
 
 | Tool | What it is | Relation to verifyEX |
 |---|---|---|
-| [Math-Verify](https://github.com/huggingface/Math-Verify) | Math answer parsing and equivalence (expressions, sets, matrices, LaTeX) | Much broader for math. verifyEX delegates symbolic checks to it (`symbolic=True`); its own numeric extraction measured within about a point of it on the runs below |
+| [Math-Verify](https://github.com/huggingface/Math-Verify) | Math answer parsing and equivalence (expressions, sets, matrices, LaTeX) | Much broader for math. verifyEX delegates symbolic equivalence to it (`symbolic=True`) and adds answer-selection guards in front; its own numeric extraction measured within about a point of it on the runs below |
 | rewardlint (reward-doctor) | Audits reward functions against adversarial completions, with CI exit codes | The closest overlap with the audit. It has no built-in code execution; verifyEX adds built-in verifiers and composition |
 | vrdev | Verifier collection for agent outcomes (files, git, email, browser), with a registry and composition | Different focus (agent state, not answer checking); overlaps on composition and registry |
 | PrimeIntellect `verifiers` | Framework for RL environments, rubrics and evaluation | Much broader. Its isolated grading in a fresh container is a stronger boundary for untrusted code than verifyEX's subprocess |
